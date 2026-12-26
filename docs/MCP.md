@@ -60,7 +60,7 @@ Interaction/config tools (`click`, `type_text`, `upload_file`, `press_key`,
 pages/profile, so they share the `evaluate_js` opt-in. Storage tools share
 the cookies opt-in (session data). `block_domain` refuses every request to
 the domain/subdomains for the current profile. `translate` sends the page
-URL to Google Translate. `set_proxy` never echoes credentials back. History/bookmark/download
+URL to Google Translate. `set_proxy` never echoes credentials back; `type:"direct"` (or blank `proxyUrl`) clears it. Parameter aliases accepted: `translate` `targetLanguage`/`sourceLanguage`, `upload_file` `filename`/`contentBase64`, `set_proxy` `url`. `delete_history` accepts `id`, exact `url` (all matches), or `all:true`. `set_user_agent` applies directly to live WebViews (background-safe) and returns `appliedWebViews` + `effectiveUserAgent` readback. History/bookmark/download
 tools are current-profile only (scope + lock gated, private mode excluded).
 `network_log`/`console_log` are in-memory per tab, recorded only while MCP
 is enabled, never for private tabs; network URLs have query strings stripped.

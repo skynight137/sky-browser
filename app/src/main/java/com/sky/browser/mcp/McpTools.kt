@@ -121,15 +121,18 @@ object McpTools {
             .put(tool("list_downloads", "List downloads for the current profile.", JSONObject()))
             .put(tool("upload_file", "Set a file input's file from base64 content (cap ~3MB). Requires the evaluate_js opt-in.",
                 JSONObject().put("selector", prop("string", "CSS selector of input[type=file]."))
-                    .put("name", prop("string", "File name."))
+                    .put("name", prop("string", "File name (alias: filename)."))
+                    .put("filename", prop("string", "Alias of name."))
                     .put("mimeType", prop("string", "MIME type, default application/octet-stream."))
-                    .put("base64", prop("string", "Base64 file content."))
-                    .put("tabId", tabId), listOf("selector", "name", "base64")))
+                    .put("base64", prop("string", "Base64 file content (alias: contentBase64)."))
+                    .put("contentBase64", prop("string", "Alias of base64."))
+                    .put("tabId", tabId), listOf("selector")))
             .put(tool("list_history", "List/search history for the current profile (loaded window).",
                 JSONObject().put("query", prop("string", "Filter substring."))
                     .put("limit", prop("integer", "Default 50, cap 200."))))
-            .put(tool("delete_history", "Delete one history entry by id, or all with all=true.",
+            .put(tool("delete_history", "Delete history by id, by exact url (all matching entries), or all with all=true.",
                 JSONObject().put("id", prop("integer", "History entry id."))
+                    .put("url", prop("string", "Exact URL; deletes every matching entry."))
                     .put("all", prop("boolean", "Clear all history for the current profile."))))
             .put(tool("list_bookmarks", "List/search bookmarks for the current profile.",
                 JSONObject().put("query", prop("string", "Filter substring."))
@@ -189,17 +192,21 @@ object McpTools {
                 JSONObject().put("tabId", tabId)))
             .put(tool("reader_mode", "Extract reader-mode article text (title, byline, text, word count) without opening the reader UI.",
                 JSONObject().put("maxChars", prop("integer", "Cap, default 50000.")).put("tabId", tabId)))
-            .put(tool("translate", "Translate the tab page via Google Translate proxy (page URL is sent to Google). targetLang e.g. 'id', 'en'.",
-                JSONObject().put("targetLang", prop("string", "Target language code."))
-                    .put("sourceLang", prop("string", "Source language, default auto."))
-                    .put("tabId", tabId), listOf("targetLang")))
+            .put(tool("translate", "Translate the tab page via Google Translate proxy (page URL is sent to Google). targetLang (alias targetLanguage) e.g. 'id', 'en'.",
+                JSONObject().put("targetLang", prop("string", "Target language code (alias: targetLanguage)."))
+                    .put("targetLanguage", prop("string", "Alias of targetLang."))
+                    .put("sourceLang", prop("string", "Source language (alias: sourceLanguage), default auto."))
+                    .put("sourceLanguage", prop("string", "Alias of sourceLang."))
+                    .put("tabId", tabId)))
             .put(tool("block_domain", "Block a domain (and subdomains) for the current profile: all requests refused.",
                 JSONObject().put("domain", prop("string", "Domain, e.g. example.com.")), listOf("domain")))
             .put(tool("unblock_domain", "Remove a domain block for the current profile.",
                 JSONObject().put("domain", prop("string", "Domain.")), listOf("domain")))
             .put(tool("list_blocked_domains", "List blocked domains for the current profile.", JSONObject()))
-            .put(tool("set_proxy", "Set/clear the current profile proxy (http/https/socks5 URL; blank = direct). Credentials are never echoed back.",
-                JSONObject().put("proxyUrl", prop("string", "Proxy URL, blank to clear.")), listOf("proxyUrl")))
+            .put(tool("set_proxy", "Set/clear the current profile proxy (http/https/socks5 URL; blank or type=direct = direct). Credentials are never echoed back.",
+                JSONObject().put("proxyUrl", prop("string", "Proxy URL (alias: url), blank to clear."))
+                    .put("url", prop("string", "Alias of proxyUrl."))
+                    .put("type", prop("string", "'direct'/'none'/'off' clears; otherwise proxyUrl applies."))))
             .put(tool("set_user_agent", "Set/clear the current profile custom user agent (blank = profile default). WebViews recreate.",
                 JSONObject().put("userAgent", prop("string", "User agent string, blank to clear.")), listOf("userAgent")))
             .put(tool("clear_data", "Clear cookies + site storage for one domain in the current profile.",
@@ -1212,8 +1219,12 @@ object McpTools {
         requireInteractionOptIn("upload_file")
         val tabId = resolveTabId(args)
         val selector = args.optString("selector").ifBlank { throw McpToolException("selector is required") }
-        val name = args.optString("name").ifBlank { throw McpToolException("name is required") }
-        val base64 = args.optString("base64").ifBlank { throw McpToolException("base64 is required") }
+        val name = args.optString("name").ifBlank { args.optString("filename") }
+            .ifBlank { args.optString("fileName") }
+            .ifBlank { throw McpToolException("name (or filename) is required") }
+        val base64 = args.optString("base64").ifBlank { args.optString("contentBase64") }
+            .ifBlank { args.optString("data") }
+            .ifBlank { throw McpToolException("base64 (or contentBase64) is required") }
         if (base64.length > 4_000_000) throw McpToolException("base64 exceeds ~3MB file cap.")
         val mime = args.optString("mimeType").ifBlank { "application/octet-stream" }
         val result = jsJson(tabId, """
@@ -1267,7 +1278,20 @@ object McpTools {
             runBlocking { vm.repository.clearHistoryForProfile(profileId) }
             return textResult("Cleared all history for the current profile.")
         }
-        if (!args.has("id")) throw McpToolException("id or all=true is required")
+        val url = args.optString("url").trim()
+        if (url.isNotBlank()) {
+            val matches = runBlocking {
+                vm.repository.getHistory(profileId).first()
+                    .filter { it.url == url || it.url.trimEnd('/') == url.trimEnd('/') }
+            }
+            if (matches.isEmpty()) {
+                throw McpToolException("No history entries for URL in current profile")
+            }
+            runBlocking { matches.forEach { vm.repository.deleteHistoryItem(it.id) } }
+            return jsonResult(JSONObject().put("profileId", profileId)
+                .put("deleted", matches.size).put("domain", McpLog.domainOf(url)))
+        }
+        if (!args.has("id")) throw McpToolException("id, url, or all=true is required")
         val id = args.optLong("id")
         val exists = runBlocking {
             vm.repository.getHistory(profileId).first().any { it.id == id }
@@ -1663,10 +1687,11 @@ object McpTools {
     private fun translate(args: JSONObject): JSONObject {
         requireInteractionOptIn("translate")
         val tabId = resolveTabId(args)
-        val target = args.optString("targetLang").ifBlank {
-            throw McpToolException("targetLang is required")
-        }
-        val source = args.optString("sourceLang", "auto").ifBlank { "auto" }
+        val target = args.optString("targetLang").ifBlank { args.optString("targetLanguage") }
+            .ifBlank { args.optString("language") }.ifBlank { args.optString("lang") }
+            .ifBlank { throw McpToolException("targetLang (or targetLanguage) is required") }
+        val source = args.optString("sourceLang").ifBlank { args.optString("sourceLanguage") }
+            .ifBlank { "auto" }
         val langRe = Regex("[A-Za-z]{2,3}(-[A-Za-z]{2,4})?")
         if (!target.matches(langRe) || (source != "auto" && !source.matches(langRe))) {
             throw McpToolException("Invalid language code (use e.g. id, en, zh-CN)")
@@ -1725,8 +1750,13 @@ object McpTools {
 
     private fun setProxy(args: JSONObject): JSONObject {
         requireInteractionOptIn("set_proxy")
-        if (!args.has("proxyUrl")) throw McpToolException("proxyUrl is required (blank = direct)")
-        val proxyUrl = args.optString("proxyUrl").trim()
+        val type = args.optString("type").trim().lowercase()
+        val direct = type in setOf("direct", "none", "off", "clear")
+        if (!direct && !args.has("proxyUrl") && !args.has("url")) {
+            throw McpToolException("proxyUrl is required (blank or type=direct = direct)")
+        }
+        val proxyUrl = if (direct) "" else
+            args.optString("proxyUrl").ifBlank { args.optString("url") }.trim()
         if (proxyUrl.isNotBlank() &&
             com.sky.browser.privacy.ProfileProxyManager.parseProxyUrl(proxyUrl) == null
         ) {
@@ -1752,11 +1782,38 @@ object McpTools {
         val profile = currentProfile()
         val vm = viewModel()
         onMain { vm.updateProfile(profile.copy(customUserAgent = ua)) }
+        // Recreate is composition-driven: backgrounded, no recomposition
+        // runs, so navigator.userAgent kept the old value (Redmi live).
+        // Apply directly to every registered WebView of the profile and
+        // read the setting back as proof. Blank restores preset/default.
+        val presetUa = com.sky.browser.browser.FingerprintPreset
+            .fromString(profile.fingerprintPreset).userAgent
+        var applied = 0
+        var effective: String? = null
+        onMain {
+            for (tab in McpRegistry.tabsForProfile(profile.id)) {
+                val wv = tab.webView() ?: continue
+                val desired = when {
+                    ua.isNotBlank() -> ua
+                    presetUa.isNotBlank() -> presetUa
+                    else -> android.webkit.WebSettings.getDefaultUserAgent(wv.context)
+                        .replace("; wv", "").replace("; wv;", ";")
+                        .replace("Version/4.0 ", "")
+                }
+                runCatching {
+                    wv.settings.userAgentString = desired
+                    applied++
+                    effective = wv.settings.userAgentString
+                }
+            }
+        }
         return jsonResult(JSONObject()
             .put("profileId", profile.id)
             .put("userAgent", ua.ifBlank { JSONObject.NULL })
             .put("custom", ua.isNotBlank())
-            .put("note", "WebViews recreate with the new identity."))
+            .put("appliedWebViews", applied)
+            .put("effectiveUserAgent", effective ?: JSONObject.NULL)
+            .put("note", "Applied directly to live WebViews; reload/navigate to observe navigator.userAgent."))
     }
 
     private fun clearData(args: JSONObject): JSONObject {
