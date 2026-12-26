@@ -1086,7 +1086,11 @@ object McpTools {
             checks += "!!document.querySelector(${JSONObject.quote(selector)})"
         }
         if (text.isNotBlank()) {
-            checks += "(((document.body?(document.body.innerText||''):'').indexOf(${JSONObject.quote(text)})>=0)" +
+            // Title counts as page text: example.com carries
+            // "Example Domain" only in <title> now (no h1/body text),
+            // and waiting for the page name is the natural call.
+            checks += "(((document.title||'').indexOf(${JSONObject.quote(text)})>=0)" +
+                "||((document.body?(document.body.innerText||''):'').indexOf(${JSONObject.quote(text)})>=0)" +
                 "||((document.body?(document.body.textContent||''):'').indexOf(${JSONObject.quote(text)})>=0))"
         }
         val script = "(function(){return {found:${checks.joinToString("&&")},url:location.href,title:document.title,readyState:document.readyState,bodyChildTags:document.body?Array.from(document.body.children).slice(0,20).map(function(c){return c.tagName.toLowerCase();}):[]};})()"
