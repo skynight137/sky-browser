@@ -33,6 +33,64 @@ class MainActivity : ComponentActivity() {
         // No action needed; notification is posted only when media actively begins playing
     }
 
+    // Web permission (camera/mic/location) runtime requests, serialized:
+    // one system dialog at a time, queued callbacks each receive the set
+    // of Android permissions granted for their request.
+    private data class PendingWebPermission(
+        val permissions: List<String>,
+        val onResult: (Set<String>) -> Unit
+    )
+
+    private val pendingWebPermissions = ArrayDeque<PendingWebPermission>()
+    private var webPermissionInFlight: PendingWebPermission? = null
+
+    private val webPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { result ->
+        val finished = webPermissionInFlight
+        webPermissionInFlight = null
+        if (finished != null) {
+            val granted = finished.permissions.filter { permission ->
+                result[permission] == true ||
+                    ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED
+            }.toSet()
+            finished.onResult(granted)
+        }
+        launchNextWebPermission()
+    }
+
+    /**
+     * Ensure the app holds [permissions], asking the user when missing.
+     * [onResult] receives the subset actually granted. Already-granted
+     * permissions return immediately without a dialog.
+     */
+    fun requestWebPermissions(permissions: List<String>, onResult: (Set<String>) -> Unit) {
+        val missing = permissions.filter {
+            ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED
+        }
+        if (missing.isEmpty()) {
+            onResult(permissions.toSet())
+            return
+        }
+        pendingWebPermissions.addLast(PendingWebPermission(permissions, onResult))
+        launchNextWebPermission()
+    }
+
+    private fun launchNextWebPermission() {
+        if (webPermissionInFlight != null) return
+        val next = pendingWebPermissions.removeFirstOrNull() ?: return
+        val missing = next.permissions.filter {
+            ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED
+        }
+        if (missing.isEmpty()) {
+            next.onResult(next.permissions.toSet())
+            launchNextWebPermission()
+            return
+        }
+        webPermissionInFlight = next
+        webPermissionLauncher.launch(missing.toTypedArray())
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         com.sky.browser.mcp.McpRegistry.registerViewModel(viewModel)
