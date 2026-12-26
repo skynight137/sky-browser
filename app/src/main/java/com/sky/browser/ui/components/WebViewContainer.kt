@@ -2319,13 +2319,8 @@ fun WebViewContainer(
                                 }
                                 val originLabel = request.origin?.host ?: request.origin?.toString() ?: "This site"
                                 val resources = request.resources ?: emptyArray()
-                                val readable = resources.mapNotNull { res ->
-                                    when (res) {
-                                        android.webkit.PermissionRequest.RESOURCE_VIDEO_CAPTURE -> "Camera"
-                                        android.webkit.PermissionRequest.RESOURCE_AUDIO_CAPTURE -> "Microphone"
-                                        android.webkit.PermissionRequest.RESOURCE_PROTECTED_MEDIA_ID -> "Protected Media (DRM)"
-                                        else -> null
-                                    }
+                                val readable = resources.mapNotNull {
+                                    com.sky.browser.browser.WebPermissions.labelFor(it)
                                 }
                                 if (readable.isEmpty()) {
                                     request.deny()
@@ -2337,7 +2332,24 @@ fun WebViewContainer(
                                         .setTitle("Site Permission ($profileLabel)")
                                         .setMessage("$originLabel wants to access: ${readable.joinToString(", ")}")
                                         .setPositiveButton("Allow") { _, _ ->
-                                            try { request.grant(resources) } catch (_: Throwable) { request.deny() }
+                                            // The WebView grant only takes effect when the
+                                            // app itself holds the Android runtime
+                                            // permission (camera/mic). Request it now and
+                                            // grant only the resources it covers.
+                                            val needed = com.sky.browser.browser.WebPermissions
+                                                .androidPermissionsFor(resources)
+                                            val main = activity as? com.sky.browser.MainActivity
+                                            if (needed.isEmpty() || main == null) {
+                                                val granted = needed.filter {
+                                                    androidx.core.content.ContextCompat.checkSelfPermission(activity, it) ==
+                                                        android.content.pm.PackageManager.PERMISSION_GRANTED
+                                                }.toSet()
+                                                grantWebResources(request, resources, granted)
+                                            } else {
+                                                main.requestWebPermissions(needed) { granted ->
+                                                    grantWebResources(request, resources, granted)
+                                                }
+                                            }
                                         }
                                         .setNegativeButton("Block") { _, _ -> request.deny() }
                                         .setOnCancelListener { request.deny() }
@@ -2368,7 +2380,30 @@ fun WebViewContainer(
                                         .setTitle("Location Access ($profileLabel)")
                                         .setMessage("${origin ?: "This website"} wants to know your device location for this session.")
                                         .setPositiveButton("Allow Once") { _, _ ->
-                                            callback.invoke(origin, true, false)
+                                            // Same forwarding rule as camera/mic: the
+                                            // geolocation grant needs the app's own
+                                            // Android location permission first.
+                                            val needed = com.sky.browser.browser.WebPermissions.locationPermissions
+                                            val main = activity as? com.sky.browser.MainActivity
+                                            if (main == null) {
+                                                val granted = needed.filter {
+                                                    androidx.core.content.ContextCompat.checkSelfPermission(activity, it) ==
+                                                        android.content.pm.PackageManager.PERMISSION_GRANTED
+                                                }.toSet()
+                                                callback.invoke(
+                                                    origin,
+                                                    com.sky.browser.browser.WebPermissions.locationGranted(granted),
+                                                    false
+                                                )
+                                            } else {
+                                                main.requestWebPermissions(needed) { granted ->
+                                                    callback.invoke(
+                                                        origin,
+                                                        com.sky.browser.browser.WebPermissions.locationGranted(granted),
+                                                        false
+                                                    )
+                                                }
+                                            }
                                         }
                                         .setNegativeButton("Block") { _, _ ->
                                             callback.invoke(origin, false, false)
@@ -2699,5 +2734,24 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this
     is ContextWrapper -> baseContext.findActivity()
     else -> null
+}
+
+/**
+ * Grant only the WebView resources covered by the Android permissions the
+ * app actually holds; deny when none are grantable so the site gets a
+ * clear refusal instead of a grant Chromium cannot honour.
+ */
+private fun grantWebResources(
+    request: android.webkit.PermissionRequest,
+    resources: Array<String>,
+    grantedAndroidPermissions: Set<String>
+) {
+    val grantable = com.sky.browser.browser.WebPermissions
+        .grantableResources(resources, grantedAndroidPermissions)
+    try {
+        if (grantable.isEmpty()) request.deny() else request.grant(grantable)
+    } catch (_: Throwable) {
+        try { request.deny() } catch (_: Throwable) { }
+    }
 }
 
