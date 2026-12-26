@@ -105,6 +105,10 @@ object McpRegistry {
     fun tab(tabId: String): TabWebView? = tabs[tabId]?.takeIf { it.webView() != null }
 
     fun tabIds(): Set<String> = tabs.keys.toSet()
+
+    /** Live (non-private) tabs of one profile, for direct identity apply. */
+    fun tabsForProfile(profileId: String): List<TabWebView> =
+        tabs.values.filter { it.profileId == profileId && !it.isPrivate && it.webView() != null }
 }
 
 /**
