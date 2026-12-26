@@ -110,6 +110,13 @@ fun UnifiedBottomCommandBar(
 ) {
     val context = LocalContext.current
     var isEditing by remember { mutableStateOf(false) }
+    // The editing field is composed only after the pill tap, so its first
+    // onFocusChanged callback reports unfocused while the WebView still
+    // holds Android focus. Closing editing on that initial callback killed
+    // the field before requestFocus could land (tap on a page flashed a
+    // frame and typing was impossible; Home worked via its own field).
+    // Only a focus loss after the field actually gained focus ends editing.
+    var fieldHadFocus by remember { mutableStateOf(false) }
     var inputText by remember(activeTab?.id) { mutableStateOf(TextFieldValue(activeTab?.url ?: "")) }
     var suggestions by remember { mutableStateOf<List<String>>(emptyList()) }
     var isLoadingSuggestions by remember { mutableStateOf(false) }
@@ -137,9 +144,25 @@ fun UnifiedBottomCommandBar(
     val currentView = LocalView.current
     val haptic = LocalHapticFeedback.current
 
+    // Request focus (retrying briefly: the WebView may still hold Android
+    // focus on the first attempt) and raise the keyboard when editing opens.
+    LaunchedEffect(isEditing) {
+        if (isEditing) {
+            repeat(5) {
+                try {
+                    focusRequester.requestFocus()
+                } catch (_: IllegalStateException) {
+                }
+                keyboardController?.show()
+                delay(60)
+            }
+        }
+    }
+
     LaunchedEffect(isEditingExternally) {
         if (isEditingExternally == false && isEditing) {
             isEditing = false
+            fieldHadFocus = false
             suggestions = emptyList()
             keyboardController?.hide()
             focusManager.clearFocus(force = true)
@@ -796,10 +819,14 @@ fun UnifiedBottomCommandBar(
                                         .weight(1f)
                                         .focusRequester(focusRequester)
                                         .onFocusChanged { focusState ->
-                                            if (focusState.isFocused && !isEditing) {
-                                                isEditing = true
-                                                onEditingChanged?.invoke(true)
-                                            } else if (!focusState.isFocused && isEditing) {
+                                            if (focusState.isFocused) {
+                                                fieldHadFocus = true
+                                                if (!isEditing) {
+                                                    isEditing = true
+                                                    onEditingChanged?.invoke(true)
+                                                }
+                                            } else if (fieldHadFocus && isEditing) {
+                                                fieldHadFocus = false
                                                 isEditing = false
                                                 suggestions = emptyList()
                                                 onEditingChanged?.invoke(false)
@@ -841,10 +868,6 @@ fun UnifiedBottomCommandBar(
                             }
                         }
 
-                        LaunchedEffect(Unit) {
-                            focusRequester.requestFocus()
-                            keyboardController?.show()
-                        }
                     } else {
                         // Normal Browsing Mode: Back + Forward + Home + Address Pill + Tabs + Menu
                         // Back Button
@@ -941,6 +964,7 @@ fun UnifiedBottomCommandBar(
                                 )
                                 .clickable {
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    fieldHadFocus = false
                                     isEditing = true
                                     onEditingChanged?.invoke(true)
                                     inputText = if (activeTab?.url == "about:blank") TextFieldValue("") else TextFieldValue(activeTab?.url ?: "", TextRange(0, activeTab?.url?.length ?: 0))
