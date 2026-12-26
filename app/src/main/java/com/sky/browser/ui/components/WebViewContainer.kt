@@ -1369,6 +1369,7 @@ fun WebViewContainer(
                 }
                 MediaSessionManager.unregisterWebView(tabId)
                 webViewRef?.let {
+                    com.sky.browser.mcp.McpRegistry.unregisterTab(tabId, it)
                     removeDocumentStartScripts(it)
                     UserScriptManager.unregisterWebView(it)
                 }
@@ -2552,6 +2553,19 @@ fun WebViewContainer(
                 },
                 update = { webView ->
                     webViewRef = webView
+                    // Registry must point at the actually-composed
+                    // instance: factory-only registration goes stale
+                    // when the WebView is recreated (theme/profile key)
+                    // and onRelease/factory ordering races, leaving MCP
+                    // driving a detached instance whose DOM does not
+                    // match the visible page (Redmi query_selector h1
+                    // count 0 foreground). Update runs for the live
+                    // composed view, so it wins.
+                    if (com.sky.browser.mcp.McpRegistry.tab(tabId)?.webView() !== webView) {
+                        com.sky.browser.mcp.McpRegistry.registerTab(
+                            tabId, effectiveProfileId, isPrivate, webView
+                        )
+                    }
                     webView.visibility = if (isActive) View.VISIBLE else View.GONE
                     MediaSessionManager.registerWebView(tabId, webView)
                     if (webView is PersistentWebView) {

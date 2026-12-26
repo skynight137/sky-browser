@@ -18,6 +18,8 @@ import java.io.ByteArrayOutputStream
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import androidx.core.net.toUri
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
 
 class McpToolException(message: String) : Exception(message)
 
@@ -31,7 +33,7 @@ object McpTools {
 
     private const val MAIN_TIMEOUT_MS = 10_000L
     private const val JS_TIMEOUT_MS = 15_000L
-    private const val WEBVIEW_WAIT_MS = 6_000L
+    private const val WEBVIEW_WAIT_MS = 15_000L
     private const val NAVIGATE_WAIT_MS = 15_000L
     private const val MAX_TEXT_CHARS = 200_000
     private const val MAX_HTML_CHARS = 500_000
@@ -373,8 +375,16 @@ object McpTools {
         val vm = viewModel()
         onMain { if (vm.activeTabId.value != tabId) vm.selectTab(tabId, autoDismiss = false) }
         val deadline = System.currentTimeMillis() + timeoutMs
+        var lastPoke = System.currentTimeMillis()
         while (System.currentTimeMillis() < deadline) {
             McpRegistry.tab(tabId)?.webView()?.let { return it }
+            // New background tab (Redmi): composition can be deferred
+            // while stopped; re-selecting periodically re-triggers the
+            // tab-host state emission instead of waiting passively.
+            if (System.currentTimeMillis() - lastPoke > 2_000) {
+                lastPoke = System.currentTimeMillis()
+                runCatching { onMain { vm.selectTab(tabId, autoDismiss = false) } }
+            }
             Thread.sleep(100)
         }
         return McpRegistry.tab(tabId)?.webView()
@@ -1079,7 +1089,7 @@ object McpTools {
             checks += "(((document.body?(document.body.innerText||''):'').indexOf(${JSONObject.quote(text)})>=0)" +
                 "||((document.body?(document.body.textContent||''):'').indexOf(${JSONObject.quote(text)})>=0))"
         }
-        val script = "(function(){return {found:${checks.joinToString("&&")},url:location.href};})()"
+        val script = "(function(){return {found:${checks.joinToString("&&")},url:location.href,title:document.title,readyState:document.readyState,bodyChildTags:document.body?Array.from(document.body.children).slice(0,20).map(function(c){return c.tagName.toLowerCase();}):[]};})()"
         val started = System.currentTimeMillis()
         while (true) {
             val result = jsJson(tabId, script)
@@ -1088,7 +1098,7 @@ object McpTools {
                 return jsonResult(result.put("elapsedMs", elapsed))
             }
             if (elapsed >= timeoutMs) {
-                throw McpToolException("wait_for timed out after ${timeoutMs}ms (selector/text not present).")
+                throw McpToolException("wait_for timed out after ${timeoutMs}ms (selector/text not present). url=${result.optString("url")} title=${result.optString("title")} readyState=${result.optString("readyState")} bodyChildTags=${result.optJSONArray("bodyChildTags")}")
             }
             Thread.sleep(250)
         }
@@ -1110,7 +1120,7 @@ object McpTools {
                 type:el.type||null,
                 rect:{x:Math.round(r.x),y:Math.round(r.y),width:Math.round(r.width),height:Math.round(r.height)},
                 visible:r.width>0&&r.height>0&&getComputedStyle(el).visibility!=='hidden'});}
-            return {count:els.length,elements:out,url:location.href,readyState:document.readyState};})()
+            return {count:els.length,elements:out,url:location.href,readyState:document.readyState,title:document.title,bodyChildTags:document.body?Array.from(document.body.children).slice(0,20).map(function(c){return c.tagName.toLowerCase();}):[],htmlLength:document.documentElement?document.documentElement.outerHTML.length:0};})()
         """.trimIndent()
         val result = jsJson(tabId, script)
         // Background loads can commit late; a zero count while the
@@ -1182,7 +1192,9 @@ object McpTools {
         val profileId = dataProfileId()
         val vm = viewModel()
         val items = JSONArray()
-        for (item in vm.downloads.value.take(100)) {
+        // Direct repository read: WhileSubscribed StateFlow is stale
+        // when UI unsubscribed (background), MCP must not report empty.
+        for (item in runBlocking { vm.repository.getDownloads(profileId).first() }.take(100)) {
             items.put(JSONObject()
                 .put("id", item.id).put("filename", item.filename)
                 .put("url", item.url).put("mimeType", item.mimeType)
@@ -1226,7 +1238,7 @@ object McpTools {
         val vm = viewModel()
         val items = JSONArray()
         var matched = 0
-        for (item in vm.history.value) {
+        for (item in runBlocking { vm.repository.getHistory(profileId).first() }) {
             if (query.isNotBlank() &&
                 !item.url.lowercase().contains(query) &&
                 !item.title.lowercase().contains(query)
@@ -1245,18 +1257,21 @@ object McpTools {
     }
 
     private fun deleteHistory(args: JSONObject): JSONObject {
-        dataProfileId()
+        val profileId = dataProfileId()
         val vm = viewModel()
         if (args.optBoolean("all", false)) {
-            onMain { vm.clearAllHistory() }
+            runBlocking { vm.repository.clearHistoryForProfile(profileId) }
             return textResult("Cleared all history for the current profile.")
         }
         if (!args.has("id")) throw McpToolException("id or all=true is required")
         val id = args.optLong("id")
-        if (vm.history.value.none { it.id == id }) {
+        val exists = runBlocking {
+            vm.repository.getHistory(profileId).first().any { it.id == id }
+        }
+        if (!exists) {
             throw McpToolException("History entry not found in current profile: $id")
         }
-        onMain { vm.deleteHistoryItem(id) }
+        runBlocking { vm.repository.deleteHistoryItem(id) }
         return textResult("Deleted history entry $id")
     }
 
@@ -1267,7 +1282,7 @@ object McpTools {
         val vm = viewModel()
         val items = JSONArray()
         var matched = 0
-        for (item in vm.bookmarks.value) {
+        for (item in runBlocking { vm.repository.getBookmarks(profileId).first() }) {
             if (query.isNotBlank() &&
                 !item.url.lowercase().contains(query) &&
                 !item.title.lowercase().contains(query)
@@ -1291,20 +1306,29 @@ object McpTools {
         requireCookieUrl(url)
         val title = args.optString("title")
         val vm = viewModel()
-        onMain { vm.mcpAddBookmark(url, title) }
+        // Await the write and read back: fire-and-forget launch +
+        // stale WhileSubscribed list made add->list report matched 0
+        // on Redmi background. added=true must mean persisted.
+        val bookmark = runBlocking {
+            vm.repository.addBookmark(profileId, title.ifBlank { url }, url)
+            vm.repository.getBookmarks(profileId).first()
+                .firstOrNull { it.url == url }
+        } ?: throw McpToolException("Bookmark was not persisted for $url")
         return jsonResult(JSONObject()
-            .put("added", true).put("profileId", profileId).put("url", url)
-            .put("title", title.ifBlank { url }))
+            .put("added", true).put("id", bookmark.id)
+            .put("profileId", profileId).put("url", bookmark.url)
+            .put("title", bookmark.title))
     }
 
     private fun deleteBookmark(args: JSONObject): JSONObject {
-        dataProfileId()
+        val profileId = dataProfileId()
         if (!args.has("id")) throw McpToolException("id is required")
         val id = args.optLong("id")
         val vm = viewModel()
-        val bookmark = vm.bookmarks.value.firstOrNull { it.id == id }
-            ?: throw McpToolException("Bookmark not found in current profile: $id")
-        onMain { vm.deleteBookmark(bookmark) }
+        val bookmark = runBlocking {
+            vm.repository.getBookmarks(profileId).first().firstOrNull { it.id == id }
+        } ?: throw McpToolException("Bookmark not found in current profile: $id")
+        runBlocking { vm.repository.deleteBookmark(bookmark) }
         return textResult("Deleted bookmark $id")
     }
 

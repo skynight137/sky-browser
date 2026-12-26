@@ -185,6 +185,22 @@ class McpUnitTest {
     }
 
     @Test
+    fun registryLatestComposedInstanceWinsAndStaleUnregisterIsIgnored() {
+        val context = org.robolectric.RuntimeEnvironment.getApplication()
+        val stale = android.webkit.WebView(context)
+        val live = android.webkit.WebView(context)
+        McpRegistry.registerTab("tab-registry", "default_personal", false, stale)
+        // AndroidView update re-registers the actually-composed instance.
+        McpRegistry.registerTab("tab-registry", "default_personal", false, live)
+        assertTrue(McpRegistry.tab("tab-registry")?.webView() === live)
+        // Old instance onRelease must not evict the live registration.
+        McpRegistry.unregisterTab("tab-registry", stale)
+        assertTrue(McpRegistry.tab("tab-registry")?.webView() === live)
+        McpRegistry.unregisterTab("tab-registry", live)
+        assertNull(McpRegistry.tab("tab-registry"))
+    }
+
+    @Test
     fun registryTracksActivityResumedForBackgroundErrors() {
         McpRegistry.setActivityResumed(false)
         assertEquals(false, McpRegistry.activityResumed)
