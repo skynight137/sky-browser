@@ -314,6 +314,9 @@ class McpUnitTest {
                     mapOf(
                         "Authorization" to "Bearer secret",
                         "Cookie" to "sid=secret",
+                        // Referer = page URL with query (e2e batch4 leak):
+                        // query/fragment must be stripped, header kept.
+                        "Referer" to "https://example.com/?q=secret#frag",
                         "Accept" to "text/html"
                     )
                 ),
@@ -334,8 +337,13 @@ class McpUnitTest {
         assertEquals(0, first.getJSONObject("response").getInt("status"))
         assertEquals(-1, first.getInt("time"))
         val headers = first.getJSONObject("request").getJSONArray("headers")
-        assertEquals(1, headers.length())
-        assertEquals("accept", headers.getJSONObject(0).getString("name"))
+        assertEquals(2, headers.length())
+        val headerMap = (0 until headers.length()).associate {
+            headers.getJSONObject(it).getString("name") to
+                headers.getJSONObject(it).getString("value")
+        }
+        assertEquals("text/html", headerMap["accept"])
+        assertEquals("https://example.com/", headerMap["referer"])
         val second = log.getJSONArray("entries").getJSONObject(1)
         assertEquals(403, second.getJSONObject("response").getInt("status"))
         assertTrue(log.getString("_skyNote").contains("unknown"))
@@ -349,6 +357,12 @@ class McpUnitTest {
         assertTrue(script.contains("message-out"))
         assertTrue(script.contains("slice(0,200)"))
         assertTrue(script.contains("split('?')[0]"))
+        // Push resolves the log array dynamically so a reader clear
+        // cannot orphan the hook closure (e2e batch4: events after
+        // clear=true were lost).
+        assertTrue(
+            script.split("window.__skyMcpWs=window.__skyMcpWs||[]").size >= 3
+        )
     }
 
     @Test
