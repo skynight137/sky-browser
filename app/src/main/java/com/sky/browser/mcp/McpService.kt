@@ -107,6 +107,8 @@ class McpService : Service() {
         if (instance === this) instance = null
         McpRegistry.setMcpKeepAlive(false)
         releaseWakeLock()
+        McpIntercept.clearAll()
+        McpOverrides.clearAll()
         McpServer.stop()
         super.onDestroy()
     }
@@ -114,6 +116,8 @@ class McpService : Service() {
     private fun stopServerAndSelf() {
         McpRegistry.setMcpKeepAlive(false)
         releaseWakeLock()
+        McpIntercept.clearAll()
+        McpOverrides.clearAll()
         McpServer.stop()
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()

@@ -1674,6 +1674,22 @@ fun WebViewContainer(
                                         com.sky.browser.privacy.HostMatching.isSameOrSubdomain(pageHost, it)
                                     }
 
+                                // MCP intercept_request rules (in-memory, opt-in gated
+                                // inside McpIntercept): mock/block wins over the
+                                // network; a mock body is served locally, no request
+                                // leaves the device.
+                                if (!isPrivate) {
+                                    val intercept = com.sky.browser.mcp.McpIntercept.responseFor(
+                                        currentEffectiveProfileId, uri.toString()
+                                    )
+                                    if (intercept != null) {
+                                        com.sky.browser.mcp.McpPageLog.recordNetwork(
+                                            tabId, request.method ?: "GET", uri.toString(),
+                                            request.isForMainFrame, intercept.statusCode >= 400
+                                        )
+                                        return intercept
+                                    }
+                                }
                                 val domainBlocked = !isPrivate &&
                                     com.sky.browser.privacy.BlockedDomains.isBlocked(
                                         currentEffectiveProfileId, uri.host
@@ -1794,6 +1810,15 @@ fun WebViewContainer(
                             override fun onPageFinished(view: WebView?, url: String?) {
                                 super.onPageFinished(view, url)
                                 mediaOriginUrl.set(url)
+                                // MCP set_geolocation/set_timezone overrides are
+                                // JS-level: re-inject after every navigation.
+                                if (!isPrivate && view != null) {
+                                    com.sky.browser.mcp.McpOverrides
+                                        .injectionScript(currentEffectiveProfileId)
+                                        ?.let { script ->
+                                            runCatching { view.evaluateJavascript(script, null) }
+                                        }
+                                }
                                 UserScriptManager.updatePageUrl(view, url)
                                 // Fallback for WebViews without document-start
                                 // script support: run user scripts at page
@@ -2458,6 +2483,17 @@ fun WebViewContainer(
                             }
 
                             override fun onJsAlert(view: WebView?, url: String?, message: String?, result: JsResult?): Boolean {
+                                // MCP dialog_handle policy: auto-handle, no UI.
+                                if (!isPrivate) {
+                                    val decision = com.sky.browser.mcp.McpOverrides.dialogDecision(
+                                        currentEffectiveProfileId, "alert", url, message
+                                    )
+                                    if (decision != null) {
+                                        if (decision.policy == "accept") result?.confirm()
+                                        else result?.cancel()
+                                        return true
+                                    }
+                                }
                                 try {
                                     android.app.AlertDialog.Builder(ctx)
                                         .setMessage(message ?: "")
@@ -2471,6 +2507,16 @@ fun WebViewContainer(
                             }
 
                             override fun onJsConfirm(view: WebView?, url: String?, message: String?, result: JsResult?): Boolean {
+                                if (!isPrivate) {
+                                    val decision = com.sky.browser.mcp.McpOverrides.dialogDecision(
+                                        currentEffectiveProfileId, "confirm", url, message
+                                    )
+                                    if (decision != null) {
+                                        if (decision.policy == "accept") result?.confirm()
+                                        else result?.cancel()
+                                        return true
+                                    }
+                                }
                                 try {
                                     android.app.AlertDialog.Builder(ctx)
                                         .setMessage(message ?: "")
@@ -2485,6 +2531,17 @@ fun WebViewContainer(
                             }
 
                             override fun onJsPrompt(view: WebView?, url: String?, message: String?, defaultValue: String?, result: JsPromptResult?): Boolean {
+                                if (!isPrivate) {
+                                    val decision = com.sky.browser.mcp.McpOverrides.dialogDecision(
+                                        currentEffectiveProfileId, "prompt", url, message
+                                    )
+                                    if (decision != null) {
+                                        if (decision.policy == "accept") {
+                                            result?.confirm(decision.promptText ?: defaultValue ?: "")
+                                        } else result?.cancel()
+                                        return true
+                                    }
+                                }
                                 try {
                                     val input = android.widget.EditText(ctx).apply {
                                         setText(defaultValue ?: "")

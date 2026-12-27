@@ -211,6 +211,72 @@ object McpTools {
                 JSONObject().put("userAgent", prop("string", "User agent string, blank to clear.")), listOf("userAgent")))
             .put(tool("clear_data", "Clear cookies + site storage for one domain in the current profile.",
                 JSONObject().put("domain", prop("string", "Domain, e.g. example.com.")), listOf("domain")))
+            .put(tool("get_text_content", "Element textContent by CSS selector (capped), with match count.",
+                JSONObject().put("selector", prop("string", "CSS selector."))
+                    .put("maxChars", prop("integer", "Cap, default 50000, max 200000."))
+                    .put("tabId", tabId), listOf("selector")))
+            .put(tool("inner_html", "Element innerHTML by CSS selector (capped, truncated flag).",
+                JSONObject().put("selector", prop("string", "CSS selector."))
+                    .put("maxChars", prop("integer", "Cap, default/max 200000."))
+                    .put("tabId", tabId), listOf("selector")))
+            .put(tool("wait_for_navigation", "Wait until tab URL/title contains the given text and document is interactive/complete (timeoutMs cap 30000).",
+                JSONObject().put("urlContains", prop("string", "URL substring."))
+                    .put("titleContains", prop("string", "Title substring."))
+                    .put("timeoutMs", prop("integer", "Default 10000.")).put("tabId", tabId)))
+            .put(tool("wait_for_network_idle", "Wait until no new network request for idleMs (in-memory log, recorded while MCP enabled).",
+                JSONObject().put("idleMs", prop("integer", "Default 500."))
+                    .put("timeoutMs", prop("integer", "Default 10000, cap 30000."))
+                    .put("tabId", tabId)))
+            .put(tool("intercept_request", "Add/remove/list/clear in-memory request intercept rules for the current profile (block or mock response; pattern = substring or * wildcard on full URL; never persisted, cleared on MCP stop). Requires the evaluate_js opt-in.",
+                JSONObject().put("action", prop("string", "'add' (default), 'remove', 'list', or 'clear'."))
+                    .put("pattern", prop("string", "URL substring or * wildcard pattern."))
+                    .put("mode", prop("string", "'block' (default) or 'mock'."))
+                    .put("status", prop("integer", "Mock HTTP status, default 200."))
+                    .put("body", prop("string", "Mock body, cap 100000 chars."))
+                    .put("contentType", prop("string", "Mock content type, default text/plain."))))
+            .put(tool("emulate_device", "Approximate device emulation: viewport meta width/scale + WebView settings + optional userAgent (no true CDP emulation in WebView; height/touch are approximated). clear=true resets. Requires the evaluate_js opt-in.",
+                JSONObject().put("width", prop("integer", "Viewport width CSS px."))
+                    .put("height", prop("integer", "Requested height CSS px (observed height follows the WebView)."))
+                    .put("deviceScaleFactor", prop("number", "Default 1."))
+                    .put("touch", prop("boolean", "Requested touch (approximated, noted in result)."))
+                    .put("mobile", prop("boolean", "Mobile viewport behaviour."))
+                    .put("userAgent", prop("string", "Optional UA, applied like set_user_agent."))
+                    .put("clear", prop("boolean", "Reset emulation.")).put("tabId", tabId)))
+            .put(tool("set_geolocation", "Override navigator.geolocation (JS-level, re-injected on navigation, in-memory). clear=true restores. Requires the evaluate_js opt-in.",
+                JSONObject().put("latitude", prop("number", "-90..90."))
+                    .put("longitude", prop("number", "-180..180."))
+                    .put("accuracy", prop("number", "Metres, default 10."))
+                    .put("clear", prop("boolean", "Remove override.")).put("tabId", tabId)))
+            .put(tool("set_timezone", "Override Intl.DateTimeFormat timeZone + Date.getTimezoneOffset (JS-level approximation, re-injected on navigation, in-memory). clear=true restores. Requires the evaluate_js opt-in.",
+                JSONObject().put("timezoneId", prop("string", "IANA zone, e.g. Asia/Jakarta."))
+                    .put("clear", prop("boolean", "Remove override.")).put("tabId", tabId)))
+            .put(tool("get_clipboard", "Read the Android clipboard. Android 10+ may return empty while Sky is backgrounded; that is reported honestly. Requires the evaluate_js opt-in.",
+                JSONObject()))
+            .put(tool("set_clipboard", "Write text to the Android clipboard (cap 100000 chars). Requires the evaluate_js opt-in.",
+                JSONObject().put("text", prop("string", "Text to copy.")), listOf("text")))
+            .put(tool("dialog_handle", "Auto-handle JS alert/confirm/prompt with policy accept|dismiss|off (promptText answers prompts); action=status returns policy + last handled dialog. No policy = normal UI. Requires the evaluate_js opt-in.",
+                JSONObject().put("policy", prop("string", "'accept', 'dismiss', or 'off'."))
+                    .put("promptText", prop("string", "Answer for prompt() on accept."))
+                    .put("action", prop("string", "'status' to read policy/last dialog."))))
+            .put(tool("frame_query", "Query inside a same-origin iframe: elements by selector, frame text, or text search. Cross-origin frames return a clear error result.",
+                JSONObject().put("frameSelector", prop("string", "CSS selector of the iframe/frame."))
+                    .put("selector", prop("string", "CSS selector inside the frame."))
+                    .put("text", prop("string", "Text to search inside the frame."))
+                    .put("tabId", tabId), listOf("frameSelector")))
+            .put(tool("shadow_dom_query", "Query light DOM + open shadow roots recursively by CSS selector (closed roots are unreachable).",
+                JSONObject().put("selector", prop("string", "CSS selector to match."))
+                    .put("hostSelector", prop("string", "Restrict search to these hosts."))
+                    .put("limit", prop("integer", "Max elements, default 20, cap 50."))
+                    .put("tabId", tabId), listOf("selector")))
+            .put(tool("performance_metrics", "Navigation/resource timing summary (TTFB, DOMContentLoaded, load, resource count/sizes, JS heap if available).",
+                JSONObject().put("tabId", tabId)))
+            .put(tool("accessibility_tree", "Flat accessibility tree (depth, role, accessible name), capped.",
+                JSONObject().put("maxNodes", prop("integer", "Default 200, cap 1000."))
+                    .put("tabId", tabId)))
+            .put(tool("save_page", "Save the tab as a single-file WebView web archive (.mhtml) to the app Downloads dir; returns filename/path/sizeBytes.",
+                JSONObject().put("filename", prop("string", "File name (sanitized, .mhtml appended)."))
+                    .put("tabId", tabId)))
+
     }
 
     // ---- Execution ----
@@ -327,6 +393,22 @@ object McpTools {
         "set_proxy" -> setProxy(args)
         "set_user_agent" -> setUserAgent(args)
         "clear_data" -> clearData(args)
+        "get_text_content" -> getTextContent(args)
+        "inner_html" -> innerHtml(args)
+        "wait_for_navigation" -> waitForNavigation(args)
+        "wait_for_network_idle" -> waitForNetworkIdle(args)
+        "intercept_request" -> interceptRequest(args)
+        "emulate_device" -> emulateDevice(args)
+        "set_geolocation" -> setGeolocation(args)
+        "set_timezone" -> setTimezone(args)
+        "get_clipboard" -> getClipboard()
+        "set_clipboard" -> setClipboard(args)
+        "dialog_handle" -> dialogHandle(args)
+        "frame_query" -> frameQuery(args)
+        "shadow_dom_query" -> shadowDomQuery(args)
+        "performance_metrics" -> performanceMetrics(args)
+        "accessibility_tree" -> accessibilityTree(args)
+        "save_page" -> savePage(args)
         else -> throw McpToolException("Unknown tool: $name")
     }
 
@@ -1852,5 +1934,569 @@ object McpTools {
             .put("cookiesRemoved", cookiesRemoved)
             .put("siteStorageCleared", true)
             .put("note", "Reload tabs on this domain to see the effect."))
+    }
+
+    // ---- Batch 3 tools ----
+
+    private fun getTextContent(args: JSONObject): JSONObject {
+        val tabId = resolveTabId(args)
+        val selector = selectorArg(args)
+        val cap = args.optInt("maxChars", 50_000).coerceIn(100, MAX_TEXT_CHARS)
+        val result = jsJson(tabId, """
+            (function(){var els=document.querySelectorAll(${JSONObject.quote(selector)});
+            var texts=[];for(var i=0;i<els.length&&i<20;i++)
+              texts.push((els[i].textContent||'').slice(0,2000));
+            var text=els.length?(els[0].textContent||''):'';
+            return {found:els.length>0,count:els.length,
+              text:text.slice(0,$cap),truncated:text.length>$cap,texts:texts};})()
+        """.trimIndent())
+        return jsonResult(result)
+    }
+
+    private fun innerHtml(args: JSONObject): JSONObject {
+        val tabId = resolveTabId(args)
+        val selector = selectorArg(args)
+        val cap = args.optInt("maxChars", 200_000).coerceIn(100, 200_000)
+        val result = jsJson(tabId, """
+            (function(){var els=document.querySelectorAll(${JSONObject.quote(selector)});
+            var html=els.length?(els[0].innerHTML||''):'';
+            return {found:els.length>0,count:els.length,html:html.slice(0,$cap),
+              totalLength:html.length,truncated:html.length>$cap};})()
+        """.trimIndent())
+        return jsonResult(result)
+    }
+
+    private fun waitForNavigation(args: JSONObject): JSONObject {
+        val tabId = resolveTabId(args)
+        val urlContains = args.optString("urlContains")
+        val titleContains = args.optString("titleContains")
+        val timeoutMs = args.optLong("timeoutMs", 10_000).coerceIn(500, 30_000)
+        val started = System.currentTimeMillis()
+        var last = JSONObject()
+        while (true) {
+            last = jsJson(tabId,
+                "(function(){return {url:location.href,title:document.title," +
+                    "readyState:document.readyState};})()")
+            val urlOk = urlContains.isBlank() ||
+                last.optString("url").lowercase().contains(urlContains.lowercase())
+            val titleOk = titleContains.isBlank() ||
+                last.optString("title").lowercase().contains(titleContains.lowercase())
+            val ready = last.optString("readyState")
+            val elapsed = System.currentTimeMillis() - started
+            if (urlOk && titleOk && (ready == "interactive" || ready == "complete")) {
+                return jsonResult(last.put("matched", true).put("elapsedMs", elapsed))
+            }
+            if (elapsed >= timeoutMs) {
+                throw McpToolException(
+                    "wait_for_navigation timed out after ${timeoutMs}ms. " +
+                        "url=${last.optString("url")} title=${last.optString("title")} " +
+                        "readyState=$ready"
+                )
+            }
+            Thread.sleep(250)
+        }
+    }
+
+    private fun waitForNetworkIdle(args: JSONObject): JSONObject {
+        val tabId = resolveTabId(args)
+        val idleMs = args.optLong("idleMs", 500).coerceIn(100, 10_000)
+        val timeoutMs = args.optLong("timeoutMs", 10_000).coerceIn(500, 30_000)
+        val started = System.currentTimeMillis()
+        val startCount = McpPageLog.networkCount(tabId)
+        while (true) {
+            val now = System.currentTimeMillis()
+            val lastAt = McpPageLog.lastNetworkAt(tabId)
+            // No request ever recorded: idle only after idleMs of silence
+            // from the call, so a just-started navigation is not "idle".
+            val quietFor = if (lastAt == null) now - started else now - lastAt
+            val elapsed = now - started
+            if (quietFor >= idleMs) {
+                return jsonResult(JSONObject()
+                    .put("idle", true).put("elapsedMs", elapsed)
+                    .put("idleMs", idleMs)
+                    .put("requestsSeen", (McpPageLog.networkCount(tabId) - startCount).coerceAtLeast(0))
+                    .put("lastRequestAgoMs", lastAt?.let { now - it } ?: JSONObject.NULL))
+            }
+            if (elapsed >= timeoutMs) {
+                return jsonResult(JSONObject()
+                    .put("idle", false).put("elapsedMs", elapsed)
+                    .put("idleMs", idleMs)
+                    .put("requestsSeen", (McpPageLog.networkCount(tabId) - startCount).coerceAtLeast(0))
+                    .put("note", "Network still active at timeout; requests are " +
+                        "recorded only while MCP is enabled (per-tab log cap 200)."))
+            }
+            Thread.sleep(100)
+        }
+    }
+
+    private fun interceptRequest(args: JSONObject): JSONObject {
+        requireInteractionOptIn("intercept_request")
+        val profileId = dataProfileId()
+        val action = args.optString("action").ifBlank { "add" }.lowercase()
+        when (action) {
+            "list" -> Unit
+            "clear" -> McpIntercept.clear(profileId)
+            "remove" -> {
+                val pattern = args.optString("pattern")
+                    .ifBlank { throw McpToolException("pattern is required for remove") }
+                McpIntercept.remove(profileId, pattern)
+            }
+            "add" -> {
+                val pattern = args.optString("pattern")
+                    .ifBlank { throw McpToolException("pattern is required for add") }
+                if (pattern.length > McpIntercept.MAX_PATTERN_CHARS) {
+                    throw McpToolException("pattern exceeds ${McpIntercept.MAX_PATTERN_CHARS} chars.")
+                }
+                val mode = args.optString("mode").ifBlank { "block" }.lowercase()
+                if (mode != "block" && mode != "mock") {
+                    throw McpToolException("mode must be 'block' or 'mock'")
+                }
+                val status = args.optInt("status", if (mode == "mock") 200 else 403)
+                if (status !in 100..599) throw McpToolException("status must be 100..599")
+                val body = args.optString("body")
+                if (body.length > McpIntercept.MAX_BODY_CHARS) {
+                    throw McpToolException("body exceeds ${McpIntercept.MAX_BODY_CHARS} chars.")
+                }
+                val contentType = args.optString("contentType")
+                    .ifBlank { "text/plain" }.take(100)
+                if (!Regex("^[\\w.+-]+/[\\w.+-]+(;.*)?$").matches(contentType)) {
+                    throw McpToolException("Invalid contentType: $contentType")
+                }
+                try {
+                    McpIntercept.add(profileId, McpIntercept.Rule(
+                        pattern, mode, status, body, contentType))
+                } catch (e: IllegalArgumentException) {
+                    throw McpToolException(e.message ?: "intercept rule refused")
+                }
+            }
+            else -> throw McpToolException("action must be add|remove|list|clear")
+        }
+        return jsonResult(JSONObject()
+            .put("profileId", profileId).put("action", action)
+            .put("rules", McpIntercept.listJson(profileId))
+            .put("note", "In-memory only; cleared on MCP stop. Mock bodies are not echoed."))
+    }
+
+    private fun emulateDevice(args: JSONObject): JSONObject {
+        requireInteractionOptIn("emulate_device")
+        val profileId = dataProfileId()
+        val tabId = resolveTabId(args)
+        val webView = awaitWebView(tabId)
+            ?: throw McpToolException("Tab WebView is not loaded yet." + backgroundNote())
+        if (args.optBoolean("clear", false)) {
+            McpOverrides.setEmulation(profileId, null)
+            onMain {
+                runCatching {
+                    webView.settings.useWideViewPort = true
+                    webView.settings.loadWithOverviewMode = true
+                }
+            }
+            val observed = runCatching {
+                jsJson(tabId, McpOverrides.clearEmulationScript())
+            }.getOrNull()
+            return jsonResult(JSONObject()
+                .put("cleared", true)
+                .put("observed", observed ?: JSONObject.NULL)
+                .put("note", "Viewport meta restored; user agent (if set) stays " +
+                    "until set_user_agent blank. Reload for full reset."))
+        }
+        val width = args.optInt("width", 0)
+        val height = args.optInt("height", 0)
+        if (width !in 200..2560 || height !in 200..3840) {
+            throw McpToolException("width (200..2560) and height (200..3840) are required")
+        }
+        val dsf = args.optDouble("deviceScaleFactor", 1.0).coerceIn(0.5, 4.0)
+        val touch = args.optBoolean("touch", false)
+        val mobile = args.optBoolean("mobile", true)
+        val ua = args.optString("userAgent")
+        McpOverrides.setEmulation(profileId,
+            McpOverrides.Emulation(width, height, dsf, touch, mobile, ua.ifBlank { null }))
+        onMain {
+            runCatching {
+                webView.settings.useWideViewPort = true
+                webView.settings.loadWithOverviewMode = true
+                webView.settings.textZoom = 100
+            }
+        }
+        var uaApplied: JSONObject? = null
+        if (ua.isNotBlank()) {
+            val uaResult = setUserAgent(JSONObject().put("userAgent", ua))
+            uaApplied = runCatching {
+                JSONObject(uaResult.getJSONArray("content").getJSONObject(0).getString("text"))
+            }.getOrNull()
+        }
+        val observed = jsJson(tabId, McpOverrides.emulationScript(width, dsf, mobile))
+        return jsonResult(JSONObject()
+            .put("width", width).put("height", height)
+            .put("deviceScaleFactor", dsf).put("touch", touch).put("mobile", mobile)
+            .put("observed", observed)
+            .put("userAgentApplied", uaApplied ?: JSONObject.NULL)
+            .put("note", "Approximation: WebView has no CDP device emulation. " +
+                "Viewport width/scale are applied via meta viewport; observed " +
+                "innerHeight follows the real WebView height and touch/pointer " +
+                "type is not changed. Reload keeps meta only if the page " +
+                "does not overwrite it; re-apply after navigation."))
+    }
+
+    private fun setGeolocation(args: JSONObject): JSONObject {
+        requireInteractionOptIn("set_geolocation")
+        val profileId = dataProfileId()
+        val tabId = resolveTabId(args)
+        if (args.optBoolean("clear", false)) {
+            McpOverrides.setGeo(profileId, null)
+            val applied = runCatching {
+                jsJson(tabId, McpOverrides.clearGeolocationScript()); true
+            }.getOrDefault(false)
+            return jsonResult(JSONObject().put("cleared", true)
+                .put("appliedImmediately", applied))
+        }
+        if (!args.has("latitude") || !args.has("longitude")) {
+            throw McpToolException("latitude and longitude are required (or clear=true)")
+        }
+        val lat = args.optDouble("latitude", Double.NaN)
+        val lon = args.optDouble("longitude", Double.NaN)
+        val accuracy = args.optDouble("accuracy", 10.0)
+        if (lat.isNaN() || lat !in -90.0..90.0) throw McpToolException("latitude must be -90..90")
+        if (lon.isNaN() || lon !in -180.0..180.0) throw McpToolException("longitude must be -180..180")
+        if (accuracy.isNaN() || accuracy !in 0.0..10_000.0) {
+            throw McpToolException("accuracy must be 0..10000")
+        }
+        McpOverrides.setGeo(profileId, McpOverrides.Geo(lat, lon, accuracy))
+        val applied = runCatching {
+            jsJson(tabId, McpOverrides.geolocationScript(lat, lon, accuracy)); true
+        }.getOrDefault(false)
+        return jsonResult(JSONObject()
+            .put("latitude", lat).put("longitude", lon).put("accuracy", accuracy)
+            .put("appliedImmediately", applied)
+            .put("note", "JS-level override, re-injected on navigation, in-memory " +
+                "(cleared on MCP stop). Native WebView geolocation prompts are unaffected."))
+    }
+
+    private fun setTimezone(args: JSONObject): JSONObject {
+        requireInteractionOptIn("set_timezone")
+        val profileId = dataProfileId()
+        val tabId = resolveTabId(args)
+        if (args.optBoolean("clear", false)) {
+            McpOverrides.setTimezone(profileId, null)
+            val observed = runCatching {
+                jsJson(tabId, McpOverrides.clearTimezoneScript())
+            }.getOrNull()
+            return jsonResult(JSONObject().put("cleared", true)
+                .put("observed", observed ?: JSONObject.NULL))
+        }
+        val timezoneId = args.optString("timezoneId").trim()
+            .ifBlank { throw McpToolException("timezoneId is required (or clear=true)") }
+        // java.util.TimeZone (minSdk 24; java.time needs API 26): an
+        // unknown id falls back to GMT, so require an exact id match
+        // (GMT/UTC themselves are valid ids and match).
+        if (timezoneId.length > 64 ||
+            java.util.TimeZone.getTimeZone(timezoneId).id != timezoneId
+        ) {
+            throw McpToolException("Invalid IANA timezoneId: $timezoneId")
+        }
+        McpOverrides.setTimezone(profileId, timezoneId)
+        val observed = runCatching {
+            jsJson(tabId, McpOverrides.timezoneScript(timezoneId))
+        }.getOrNull()
+        return jsonResult(JSONObject()
+            .put("timezoneId", timezoneId)
+            .put("appliedImmediately", observed != null)
+            .put("observed", observed ?: JSONObject.NULL)
+            .put("note", "JS-level approximation: Intl.DateTimeFormat defaults " +
+                "and Date.getTimezoneOffset follow the zone; Date.toString() " +
+                "text is not rewritten. Re-injected on navigation, in-memory."))
+    }
+
+    private fun clipboardManager(): android.content.ClipboardManager {
+        val app = viewModel().getApplication<android.app.Application>()
+        return onMain {
+            app.getSystemService(android.content.Context.CLIPBOARD_SERVICE)
+                as android.content.ClipboardManager
+        }
+    }
+
+    private fun getClipboard(): JSONObject {
+        requireInteractionOptIn("get_clipboard")
+        val manager = clipboardManager()
+        val text = onMain {
+            runCatching {
+                manager.primaryClip?.takeIf { it.itemCount > 0 }
+                    ?.getItemAt(0)?.let { it.text?.toString() ?: it.htmlText }
+            }.getOrNull()
+        }
+        val value = text ?: ""
+        return jsonResult(JSONObject()
+            .put("text", value.take(100_000))
+            .put("truncated", value.length > 100_000)
+            .put("empty", value.isEmpty())
+            .put("browserForeground", McpRegistry.activityResumed)
+            .put("note", if (value.isEmpty())
+                "Empty clipboard, or Android 10+ background-read restriction " +
+                    "while Sky is not foreground. Never fabricated."
+            else "Clipboard text (capped)."))
+    }
+
+    private fun setClipboard(args: JSONObject): JSONObject {
+        requireInteractionOptIn("set_clipboard")
+        if (!args.has("text")) throw McpToolException("text is required")
+        val text = args.optString("text")
+        if (text.length > 100_000) throw McpToolException("text exceeds 100000 chars.")
+        val manager = clipboardManager()
+        onMain {
+            manager.setPrimaryClip(android.content.ClipData.newPlainText("Sky MCP", text))
+        }
+        return jsonResult(JSONObject().put("set", true).put("chars", text.length))
+    }
+
+    private fun dialogHandle(args: JSONObject): JSONObject {
+        requireInteractionOptIn("dialog_handle")
+        val profileId = dataProfileId()
+        val policy = args.optString("policy").trim().lowercase()
+        val action = args.optString("action").trim().lowercase()
+        if (policy.isNotBlank()) {
+            if (policy !in setOf("accept", "dismiss", "off")) {
+                throw McpToolException("policy must be accept|dismiss|off")
+            }
+            val promptText = if (args.has("promptText")) {
+                args.optString("promptText").take(1_000)
+            } else null
+            McpOverrides.setDialogPolicy(profileId, policy, promptText)
+        } else if (action != "status") {
+            throw McpToolException("policy (accept|dismiss|off) or action=status is required")
+        }
+        val state = McpOverrides.dialogState(profileId)
+        val last = if (state?.lastType == null) JSONObject.NULL else JSONObject()
+            .put("type", state.lastType)
+            .put("domain", state.lastDomain ?: JSONObject.NULL)
+            .put("message", state.lastMessage ?: JSONObject.NULL)
+            .put("atMs", state.lastAtMs)
+        return jsonResult(JSONObject()
+            .put("profileId", profileId)
+            .put("policy", state?.policy ?: "off")
+            .put("promptTextSet", state?.promptText != null)
+            .put("lastDialog", last)
+            .put("note", "Policy is in-memory (cleared on MCP stop); " +
+                "off/no policy = normal dialog UI."))
+    }
+
+    private fun frameQuery(args: JSONObject): JSONObject {
+        val tabId = resolveTabId(args)
+        val frameSelector = args.optString("frameSelector")
+            .ifBlank { throw McpToolException("frameSelector is required") }
+        val selector = args.optString("selector")
+        val text = args.optString("text")
+        val result = jsJson(tabId, """
+            (function(){var frame=document.querySelector(${JSONObject.quote(frameSelector)});
+            if(!frame)return {found:false,error:'frame not found'};
+            var src=(frame.src||'').split('?')[0].split('#')[0];
+            var doc=null;try{doc=frame.contentDocument;}catch(e){}
+            if(!doc)return {found:true,crossOrigin:true,src:src,
+              error:'cross-origin frame: contentDocument is not accessible'};
+            var sel=${JSONObject.quote(selector)},q=${JSONObject.quote(text)};
+            if(sel){
+              var els=doc.querySelectorAll(sel),out=[];
+              for(var i=0;i<els.length&&i<20;i++){var el=els[i];
+                var r=el.getBoundingClientRect();
+                out.push({tag:el.tagName.toLowerCase(),id:el.id||null,
+                  text:(el.innerText||el.textContent||'').trim().slice(0,200),
+                  href:el.href||null,
+                  rect:{x:Math.round(r.x),y:Math.round(r.y),
+                    width:Math.round(r.width),height:Math.round(r.height)}});}
+              return {found:true,crossOrigin:false,src:src,
+                url:doc.location.href.split('?')[0],count:els.length,elements:out};
+            }
+            var bodyText=doc.body?(doc.body.innerText||doc.body.textContent||''):'';
+            if(q){
+              var lower=bodyText.toLowerCase(),needle=q.toLowerCase(),count=0,idx=0;
+              while(true){idx=lower.indexOf(needle,idx);if(idx<0)break;count++;
+                idx+=Math.max(1,needle.length);}
+              return {found:true,crossOrigin:false,src:src,query:q,count:count};
+            }
+            return {found:true,crossOrigin:false,src:src,
+              title:doc.title,text:bodyText.slice(0,50000),
+              truncated:bodyText.length>50000};
+            })()
+        """.trimIndent())
+        return jsonResult(result)
+    }
+
+    private fun shadowDomQuery(args: JSONObject): JSONObject {
+        val tabId = resolveTabId(args)
+        val selector = selectorArg(args)
+        val hostSelector = args.optString("hostSelector")
+        val limit = args.optInt("limit", 20).coerceIn(1, 50)
+        val result = jsJson(tabId, """
+            (function(){var sel=${JSONObject.quote(selector)};
+            var hostSel=${JSONObject.quote(hostSelector)};
+            var seen=new Set(),out=[],roots=0,total=0;
+            function collect(root){
+              var els;try{els=root.querySelectorAll(sel);}catch(e){return;}
+              for(var i=0;i<els.length;i++){var el=els[i];
+                if(seen.has(el))continue;seen.add(el);total++;
+                if(out.length<$limit)out.push({tag:el.tagName.toLowerCase(),
+                  id:el.id||null,
+                  className:String(el.className||'').slice(0,100),
+                  text:(el.textContent||'').trim().slice(0,200),
+                  inShadowRoot:root!==document});}
+            }
+            function walk(root){
+              collect(root);
+              var all;try{all=root.querySelectorAll('*');}catch(e){return;}
+              for(var i=0;i<all.length;i++){
+                if(all[i].shadowRoot){roots++;walk(all[i].shadowRoot);}
+              }
+            }
+            if(hostSel){
+              var hosts=document.querySelectorAll(hostSel);
+              for(var i=0;i<hosts.length;i++){
+                collect(hosts[i]);
+                if(hosts[i].shadowRoot){roots++;walk(hosts[i].shadowRoot);}
+              }
+              if(!hosts.length)return {count:0,elements:[],hostsFound:0,
+                shadowRootsSearched:0,note:'hostSelector matched nothing'};
+              return {count:total,elements:out,hostsFound:hosts.length,
+                shadowRootsSearched:roots,
+                note:'Closed shadow roots are unreachable and not searched.'};
+            }
+            walk(document);
+            return {count:total,elements:out,shadowRootsSearched:roots,
+              note:'Closed shadow roots are unreachable and not searched.'};
+            })()
+        """.trimIndent())
+        return jsonResult(result)
+    }
+
+    private fun performanceMetrics(args: JSONObject): JSONObject {
+        val tabId = resolveTabId(args)
+        val result = jsJson(tabId, """
+            (function(){var nav=performance.getEntriesByType('navigation')[0]||null;
+            var res=performance.getEntriesByType('resource');
+            var transfer=0,decoded=0,slowest=null;
+            res.forEach(function(r){transfer+=r.transferSize||0;
+              decoded+=r.decodedBodySize||0;
+              if(!slowest||r.duration>slowest.duration)
+                slowest={name:(r.name||'').split('?')[0].slice(0,200),
+                  durationMs:Math.round(r.duration),initiatorType:r.initiatorType||null};});
+            var paint={};performance.getEntriesByType('paint').forEach(function(p){
+              paint[p.name]=Math.round(p.startTime);});
+            var mem=null;
+            if(performance.memory)mem={usedJSHeapSize:performance.memory.usedJSHeapSize,
+              totalJSHeapSize:performance.memory.totalJSHeapSize,
+              jsHeapSizeLimit:performance.memory.jsHeapSizeLimit};
+            return {
+              url:location.href.split('?')[0],
+              navigation:nav?{type:nav.type,redirectCount:nav.redirectCount,
+                ttfbMs:Math.round(nav.responseStart),
+                domInteractiveMs:Math.round(nav.domInteractive),
+                domContentLoadedMs:Math.round(nav.domContentLoadedEventEnd),
+                loadMs:Math.round(nav.loadEventEnd),
+                durationMs:Math.round(nav.duration),
+                transferSize:nav.transferSize||0}:null,
+              paint:paint,
+              resources:{count:res.length,transferBytes:transfer,
+                decodedBytes:decoded,slowest:slowest},
+              memory:mem,
+              note:mem?'':'performance.memory unavailable in this WebView; memory is null, not estimated.'
+            };})()
+        """.trimIndent())
+        return jsonResult(result)
+    }
+
+    private fun accessibilityTree(args: JSONObject): JSONObject {
+        val tabId = resolveTabId(args)
+        val maxNodes = args.optInt("maxNodes", 200).coerceIn(1, 1_000)
+        val result = jsJson(tabId, """
+            (function(){var max=$maxNodes,out=[],truncated=false;
+            var implicit={A:'link',BUTTON:'button',IMG:'img',NAV:'navigation',
+              MAIN:'main',HEADER:'banner',FOOTER:'contentinfo',FORM:'form',
+              TABLE:'table',UL:'list',OL:'list',LI:'listitem',SELECT:'combobox',
+              TEXTAREA:'textbox',H1:'heading',H2:'heading',H3:'heading',
+              H4:'heading',H5:'heading',H6:'heading',P:'paragraph',
+              ARTICLE:'article',SECTION:'region',ASIDE:'complementary',
+              DIALOG:'dialog',IFRAME:'iframe',VIDEO:'video',AUDIO:'audio'};
+            function roleOf(el){
+              var r=el.getAttribute&&el.getAttribute('role');
+              if(r)return r;
+              if(el.tagName==='INPUT'){
+                var t=(el.type||'text').toLowerCase();
+                if(t==='checkbox')return 'checkbox';
+                if(t==='radio')return 'radio';
+                if(t==='submit'||t==='button'||t==='reset')return 'button';
+                if(t==='range')return 'slider';
+                if(t==='hidden')return null;
+                return 'textbox';}
+              return implicit[el.tagName]||null;
+            }
+            function nameOf(el){
+              var n=el.getAttribute&&el.getAttribute('aria-label');
+              if(n)return n.trim();
+              var lb=el.getAttribute&&el.getAttribute('aria-labelledby');
+              if(lb){var parts=lb.split(/\s+/).map(function(id){
+                var t=document.getElementById(id);
+                return t?(t.textContent||'').trim():'';}).filter(Boolean);
+                if(parts.length)return parts.join(' ');}
+              if(el.tagName==='IMG'&&el.alt)return el.alt.trim();
+              if(el.placeholder)return String(el.placeholder).trim();
+              if(el.value&&['submit','button','reset'].indexOf((el.type||'').toLowerCase())>=0)
+                return String(el.value).trim();
+              var text=(el.innerText||el.textContent||'').trim().replace(/\s+/g,' ');
+              return text.slice(0,120);
+            }
+            function walk(el,depth){
+              if(out.length>=max){truncated=true;return;}
+              var tag=el.tagName;
+              if(tag==='SCRIPT'||tag==='STYLE'||tag==='NOSCRIPT'||tag==='TEMPLATE')return;
+              var style=null;try{style=getComputedStyle(el);}catch(e){}
+              if(style&&(style.display==='none'||style.visibility==='hidden'))return;
+              if(el.getAttribute&&el.getAttribute('aria-hidden')==='true')return;
+              var role=roleOf(el),name=nameOf(el);
+              if(role||name)out.push({depth:depth,tag:tag.toLowerCase(),
+                role:role,name:name.slice(0,200),
+                level:/^H[1-6]$/.test(tag)?+tag[1]:null});
+              for(var i=0;i<el.children.length;i++){
+                if(out.length>=max){truncated=true;break;}
+                walk(el.children[i],depth+1);}
+            }
+            if(document.body)walk(document.body,0);
+            return {nodes:out,nodeCount:out.length,truncated:truncated,
+              note:'Basic implicit-role mapping; not a full AX tree (no ' +
+                'computed states/relations, shadow DOM not walked).'};
+            })()
+        """.trimIndent())
+        return jsonResult(result)
+    }
+
+    private fun savePage(args: JSONObject): JSONObject {
+        val tabId = resolveTabId(args)
+        val webView = awaitWebView(tabId)
+            ?: throw McpToolException("Tab WebView is not loaded yet." + backgroundNote())
+        val filename = McpOverrides.sanitizeArchiveFilename(args.optString("filename"))
+        val dir = onMain {
+            webView.context.getExternalFilesDir(android.os.Environment.DIRECTORY_DOWNLOADS)
+                ?: webView.context.filesDir
+        }
+        if (!dir.exists()) dir.mkdirs()
+        val file = java.io.File(dir, filename)
+        val latch = CountDownLatch(1)
+        var savedPath: String? = null
+        onMain {
+            webView.saveWebArchive(file.absolutePath, false) { path ->
+                savedPath = path
+                latch.countDown()
+            }
+        }
+        if (!latch.await(15, TimeUnit.SECONDS)) {
+            throw McpToolException("save_page timed out waiting for the web archive.")
+        }
+        val outFile = savedPath?.let { java.io.File(it) } ?: file
+        if (!outFile.exists() || outFile.length() == 0L) {
+            throw McpToolException("save_page produced no archive (page may not be loaded).")
+        }
+        return jsonResult(JSONObject()
+            .put("filename", outFile.name)
+            .put("path", outFile.absolutePath)
+            .put("sizeBytes", outFile.length())
+            .put("note", "Single-file WebView web archive (MHTML-ish) in the " +
+                "app-specific Downloads dir; not a full WARC/zip capture."))
     }
 }

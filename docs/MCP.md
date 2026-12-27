@@ -41,7 +41,7 @@ and token.
 
 ## Tools
 
-52 tools: `list_tabs`, `open_tab`, `close_tab`, `navigate`, `reload`, `back`,
+68 tools: `list_tabs`, `open_tab`, `close_tab`, `navigate`, `reload`, `back`,
 `forward`, `get_page_text`, `get_html`, `screenshot` (PNG, downscaled,
 size-capped), `evaluate_js`, `list_profiles`, `switch_profile`,
 `get_cookies`, `set_cookies`, `activate_tab`, `click`, `type_text`, `scroll`,
@@ -52,11 +52,17 @@ size-capped), `evaluate_js`, `list_profiles`, `switch_profile`,
 `get_attribute`, `set_attribute`, `get_storage`, `set_storage`,
 `remove_storage`, `clear_storage`, `pdf_print`, `reader_mode`, `translate`,
 `block_domain`, `unblock_domain`, `list_blocked_domains`, `set_proxy`,
-`set_user_agent`, `clear_data`.
+`set_user_agent`, `clear_data`, `get_text_content`, `inner_html`,
+`wait_for_navigation`, `wait_for_network_idle`, `intercept_request`,
+`emulate_device`, `set_geolocation`, `set_timezone`, `get_clipboard`,
+`set_clipboard`, `dialog_handle`, `frame_query`, `shadow_dom_query`,
+`performance_metrics`, `accessibility_tree`, `save_page`.
 
 Interaction/config tools (`click`, `type_text`, `upload_file`, `press_key`,
 `hover`, `drag`, `select_option`, `set_checked`, `set_attribute`,
-`translate`, `set_proxy`, `set_user_agent`, `clear_data`) can mutate
+`translate`, `set_proxy`, `set_user_agent`, `clear_data`,
+`intercept_request`, `emulate_device`, `set_geolocation`, `set_timezone`,
+`get_clipboard`, `set_clipboard`, `dialog_handle`) can mutate
 pages/profile, so they share the `evaluate_js` opt-in. Storage tools share
 the cookies opt-in (session data). `block_domain` refuses every request to
 the domain/subdomains for the current profile. `translate` sends the page
@@ -64,6 +70,30 @@ URL to Google Translate. `set_proxy` never echoes credentials back; `type:"direc
 tools are current-profile only (scope + lock gated, private mode excluded).
 `network_log`/`console_log` are in-memory per tab, recorded only while MCP
 is enabled, never for private tabs; network URLs have query strings stripped.
+
+Batch-3 notes (honest limits): `intercept_request` rules are in-memory per
+profile (pattern = substring or `*` wildcard on the full URL, mock bodies
+capped at 100k chars and never echoed by `list`), enforced in
+`shouldInterceptRequest`, and cleared when the MCP server stops — nothing
+is persisted. `emulate_device` is an approximation: WebView has no CDP
+device emulation, so viewport width/scale go through the meta viewport
+plus WebView settings and an optional user agent; observed height follows
+the real WebView and touch/pointer type is not changed.
+`set_geolocation`/`set_timezone` are JS-level overrides re-injected on
+every navigation (timezone covers `Intl.DateTimeFormat` defaults and
+`Date.getTimezoneOffset`; `Date.toString()` text is not rewritten).
+`get_clipboard` may return empty while Sky is backgrounded (Android 10+
+background-read restriction) — reported as empty with a note, never
+fabricated. `dialog_handle` policy auto-answers alert/confirm/prompt
+(in-memory, last dialog recorded as type/domain/capped message);
+`off`/no policy leaves the normal UI. `frame_query` is same-origin only;
+cross-origin frames return a clear error result. `shadow_dom_query`
+searches light DOM + open shadow roots; closed roots are unreachable.
+`accessibility_tree` is a basic implicit-role/name walk, not a full AX
+tree. `save_page` writes a single-file WebView web archive (`.mhtml`,
+MHTML-ish) to the app-specific Downloads dir and returns path/size.
+`wait_for_network_idle` uses the in-memory network log (recorded only
+while MCP is enabled).
 
 Cookie fidelity: `get_cookies` reads the profile's native CookieManager, so it
 includes HttpOnly `name=value` pairs page JS cannot see. Android does not
