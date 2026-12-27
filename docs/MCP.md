@@ -130,9 +130,12 @@ can `update`/`unregister` (evaluate_js opt-in). `permission_state` merges
 `navigator.permissions` states with Sky's Android runtime grants.
 `device_info` merges Android battery/connection APIs with navigator/screen
 info and exposes no serial/IMEI/Android ID. `print_to_pdf` renders a PDF
-file via the WebView print adapter (A4/Letter, landscape flag) — not the
-print dialog (`pdf_print` remains the dialog); the file is verified
-(`%PDF` header, non-empty) before success is reported. `find_elements`
+file (A4/Letter, landscape flag) — not the print dialog (`pdf_print`
+remains the dialog). Android's `PrintDocumentAdapter` callbacks are
+package-private, so an app cannot drive the WebView print adapter to a
+file; pages are raster renders of the page capture (text not selectable,
+stated in the result) and the file is verified (`%PDF` header, non-empty)
+before success is reported. `find_elements`
 matches visible text, implicit/explicit role, and accessible label
 (aria-label/labelledby/associated label/placeholder/alt/title).
 `assert` polls `text`/`visible`/`url` until `timeoutMs` and returns

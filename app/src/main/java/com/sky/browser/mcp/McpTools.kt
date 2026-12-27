@@ -326,7 +326,7 @@ object McpTools {
                     .put("tabId", tabId)))
             .put(tool("device_info", "Battery (level/charging/status/health) + connection (type/metered/validated/bandwidth, navigator.connection) + device/screen/navigator info. No serial/IMEI/Android ID.",
                 JSONObject().put("tabId", tabId)))
-            .put(tool("print_to_pdf", "Render the tab to a PDF file (not the print dialog) in the app Downloads dir via the WebView print adapter; returns filename/path/sizeBytes/pageCount. Background rendering is Experimental.",
+            .put(tool("print_to_pdf", "Render the tab to a PDF file (not the print dialog) in the app Downloads dir from the page capture (raster pages, text not selectable); returns filename/path/sizeBytes/pageCount. Background rendering is Experimental.",
                 JSONObject().put("filename", prop("string", "File name (sanitized, .pdf appended)."))
                     .put("pageSize", prop("string", "'A4' (default) or 'Letter'."))
                     .put("landscape", prop("boolean", "Landscape orientation."))
@@ -3770,6 +3770,13 @@ object McpTools {
     }
 
     private fun printToPdf(args: JSONObject): JSONObject {
+        // PrintDocumentAdapter.Layout/WriteResultCallback constructors
+        // are package-private: an app cannot drive the WebView print
+        // adapter to a file directly (compile-verified). So this
+        // renders the page (capturePicture whole-page display list,
+        // scroll-stitch fallback) into an android.graphics.pdf
+        // .PdfDocument: a real PDF file, raster pages (text is not
+        // selectable — stated in the result, never hidden).
         val tabId = resolveTabId(args)
         val webView = awaitWebView(tabId, 15_000)
             ?: throw McpToolException("Tab WebView is not loaded yet." + backgroundNote())
@@ -3778,6 +3785,12 @@ object McpTools {
             throw McpToolException("pageSize must be A4 or Letter")
         }
         val landscape = args.optBoolean("landscape", false)
+        // PDF points at 72dpi.
+        var pageWidth = if (pageSize == "LETTER") 612 else 595
+        var pageHeight = if (pageSize == "LETTER") 792 else 842
+        if (landscape) {
+            val tmp = pageWidth; pageWidth = pageHeight; pageHeight = tmp
+        }
         val vm = viewModel()
         val title = vm.currentTabs.value.firstOrNull { it.id == tabId }?.title
             ?: "Sky_Page"
@@ -3787,126 +3800,150 @@ object McpTools {
             args.optString("filename").ifBlank { jobName }, "sky-page", ".pdf"
         )
         val file = java.io.File(downloadsDir(webView), filename)
-        val mediaSize = if (pageSize == "LETTER") {
-            android.print.PrintAttributes.MediaSize.NA_LETTER
-        } else {
-            android.print.PrintAttributes.MediaSize.ISO_A4
-        }
-        val attributes = android.print.PrintAttributes.Builder()
-            .setMediaSize(if (landscape) mediaSize.asLandscape() else mediaSize)
-            .setResolution(
-                android.print.PrintAttributes.Resolution("sky", "sky", 300, 300)
-            )
-            .setMinMargins(android.print.PrintAttributes.Margins.NO_MARGINS)
-            .build()
-        val adapter = onMain { webView.createPrintDocumentAdapter(jobName) }
-        val signal = android.os.CancellationSignal()
-        // Layout first (page count), then write all pages to the file.
-        // Adapter callbacks arrive on the main looper; latches wait on
-        // this server thread with a bound.
-        val layoutLatch = CountDownLatch(1)
-        var layoutInfo: android.print.PrintDocumentInfo? = null
-        var layoutError: String? = null
-        onMain {
-            runCatching { webView.onResume() }
-            runCatching { webView.resumeTimers() }
-            adapter.onLayout(
-                null, attributes, signal,
-                object : android.print.PrintDocumentAdapter.LayoutResultCallback() {
-                    override fun onLayoutFinished(
-                        info: android.print.PrintDocumentInfo?, changed: Boolean
-                    ) {
-                        layoutInfo = info
-                        layoutLatch.countDown()
-                    }
-
-                    override fun onLayoutFailed(error: CharSequence?) {
-                        layoutError = error?.toString()
-                        layoutLatch.countDown()
-                    }
-
-                    override fun onLayoutCancelled() {
-                        layoutError = "layout cancelled"
-                        layoutLatch.countDown()
-                    }
-                },
-                null
-            )
-        }
-        if (!layoutLatch.await(30, TimeUnit.SECONDS)) {
-            signal.cancel()
-            throw McpToolException(
-                "print_to_pdf layout timed out." + backgroundNote()
-            )
-        }
-        layoutError?.let { throw McpToolException("print_to_pdf layout failed: $it") }
-        val pageCount = layoutInfo?.pageCount ?: -1
-        val pfd = android.os.ParcelFileDescriptor.open(
-            file,
-            android.os.ParcelFileDescriptor.MODE_READ_WRITE or
-                android.os.ParcelFileDescriptor.MODE_CREATE or
-                android.os.ParcelFileDescriptor.MODE_TRUNCATE
+        val dims = jsJson(
+            tabId, """
+            (function(){var d=document.documentElement,b=document.body;
+            return {scrollHeight:Math.max(d?d.scrollHeight:0,b?b.scrollHeight:0),
+              innerHeight:window.innerHeight,scrollY:window.scrollY};})()
+            """.trimIndent()
         )
-        val writeLatch = CountDownLatch(1)
-        var writeError: String? = null
+        val scrollHeight = dims.optInt("scrollHeight", 0)
+        val innerHeight = dims.optInt("innerHeight", 0).coerceAtLeast(1)
+        val origScrollY = dims.optInt("scrollY", 0)
+        var method = "capturePicture"
+        var truncated = false
+        var source: Bitmap? = null
+        run {
+            val picture = onMain {
+                runCatching { webView.onResume() }
+                runCatching { webView.resumeTimers() }
+                @Suppress("DEPRECATION")
+                runCatching { webView.capturePicture() }.getOrNull()
+            }
+            if (picture != null && picture.width > 0 && picture.height > 0) {
+                val scale = minOf(1080f / picture.width, 1f)
+                val bmp = createBitmap(
+                    (picture.width * scale).toInt().coerceAtLeast(1),
+                    (picture.height * scale).toInt().coerceAtLeast(1),
+                    Bitmap.Config.ARGB_8888
+                )
+                val canvas = Canvas(bmp)
+                canvas.drawColor(android.graphics.Color.WHITE)
+                canvas.scale(scale, scale)
+                picture.draw(canvas)
+                if (isBlank(bmp)) bmp.recycle() else source = bmp
+            }
+        }
+        if (source == null) {
+            method = "scroll-stitch"
+            val stepCss = (innerHeight * 0.9).toInt().coerceAtLeast(1)
+            val frames = mutableListOf<Pair<Int, Bitmap>>()
+            try {
+                var targetY = 0
+                while (frames.size < 20) {
+                    val pos = jsJson(
+                        tabId,
+                        "(function(){window.scrollTo(0,$targetY);" +
+                            "return {scrollY:window.scrollY};})()"
+                    )
+                    Thread.sleep(300)
+                    frames += pos.optInt("scrollY", targetY) to captureBitmap(
+                        tabId, maxWidth = 1080, settleMs = 250,
+                        restoreLayer = false
+                    )
+                    val maxScroll = (scrollHeight - innerHeight).coerceAtLeast(0)
+                    if (targetY >= maxScroll) break
+                    targetY = minOf(targetY + stepCss, maxScroll)
+                }
+                val first = frames.first().second
+                val pxPerCss = first.height.toFloat() / innerHeight
+                val coveredCss = frames.maxOf { it.first } + innerHeight
+                if (coveredCss < scrollHeight) truncated = true
+                val outHeight = (coveredCss * pxPerCss).toInt()
+                    .coerceIn(first.height, 20_000)
+                if ((coveredCss * pxPerCss).toInt() > 20_000) truncated = true
+                val stitched = createBitmap(
+                    first.width, outHeight, Bitmap.Config.ARGB_8888
+                )
+                val canvas = Canvas(stitched)
+                canvas.drawColor(android.graphics.Color.WHITE)
+                for ((scrollY, frame) in frames) {
+                    canvas.drawBitmap(frame, 0f, scrollY * pxPerCss, null)
+                }
+                source = stitched
+            } finally {
+                frames.forEach { runCatching { it.second.recycle() } }
+                restoreCaptureLayer(tabId)
+                runCatching {
+                    jsJson(tabId, "(function(){window.scrollTo(0,$origScrollY);return {};})()")
+                }
+            }
+        }
+        val bitmap = source ?: throw McpToolException(
+            "print_to_pdf produced no page frame." + backgroundNote()
+        )
         try {
-            onMain {
-                adapter.onWrite(
-                    arrayOf(android.print.PageRange.ALL_PAGES), pfd, signal,
-                    object : android.print.PrintDocumentAdapter.WriteResultCallback() {
-                        override fun onWriteFinished(
-                            pages: Array<out android.print.PageRange>?
-                        ) {
-                            writeLatch.countDown()
-                        }
-
-                        override fun onWriteFailed(error: CharSequence?) {
-                            writeError = error?.toString()
-                            writeLatch.countDown()
-                        }
-
-                        override fun onWriteCancelled() {
-                            writeError = "write cancelled"
-                            writeLatch.countDown()
-                        }
-                    }
-                )
-            }
-            if (!writeLatch.await(60, TimeUnit.SECONDS)) {
-                signal.cancel()
+            if (isBlank(bitmap)) {
                 throw McpToolException(
-                    "print_to_pdf write timed out." + backgroundNote()
+                    "print_to_pdf page rendered blank." + backgroundNote()
                 )
             }
-        } finally {
-            runCatching { pfd.close() }
-        }
-        writeError?.let { throw McpToolException("print_to_pdf write failed: $it") }
-        val header = runCatching {
-            file.inputStream().use { input ->
-                val buf = ByteArray(4)
-                val read = input.read(buf)
-                if (read == 4) String(buf, Charsets.US_ASCII) else ""
+            val scale = pageWidth.toFloat() / bitmap.width
+            val scaledHeight = bitmap.height * scale
+            var pageCount = kotlin.math.ceil(scaledHeight / pageHeight)
+                .toInt().coerceAtLeast(1)
+            if (pageCount > 100) {
+                pageCount = 100
+                truncated = true
             }
-        }.getOrDefault("")
-        if (!file.exists() || file.length() == 0L || header != "%PDF") {
-            throw McpToolException(
-                "print_to_pdf produced no valid PDF (size=${file.length()})." +
-                    backgroundNote()
+            val document = android.graphics.pdf.PdfDocument()
+            try {
+                for (pageIndex in 0 until pageCount) {
+                    val pageInfo = android.graphics.pdf.PdfDocument.PageInfo
+                        .Builder(pageWidth, pageHeight, pageIndex + 1).create()
+                    val page = document.startPage(pageInfo)
+                    page.canvas.drawColor(android.graphics.Color.WHITE)
+                    page.canvas.save()
+                    page.canvas.translate(0f, -pageIndex * pageHeight.toFloat())
+                    page.canvas.scale(scale, scale)
+                    page.canvas.drawBitmap(bitmap, 0f, 0f, null)
+                    page.canvas.restore()
+                    document.finishPage(page)
+                }
+                file.outputStream().use { out -> document.writeTo(out) }
+            } finally {
+                document.close()
+            }
+            val header = runCatching {
+                file.inputStream().use { input ->
+                    val buf = ByteArray(4)
+                    val read = input.read(buf)
+                    if (read == 4) String(buf, Charsets.US_ASCII) else ""
+                }
+            }.getOrDefault("")
+            if (!file.exists() || file.length() == 0L || header != "%PDF") {
+                throw McpToolException(
+                    "print_to_pdf produced no valid PDF (size=${file.length()})."
+                )
+            }
+            return jsonResult(
+                JSONObject()
+                    .put("filename", file.name).put("path", file.absolutePath)
+                    .put("sizeBytes", file.length())
+                    .put("pageCount", pageCount)
+                    .put("pageSize", pageSize).put("landscape", landscape)
+                    .put("method", method).put("truncated", truncated)
+                    .put("browserForeground", McpRegistry.activityResumed)
+                    .put(
+                        "note", "PDF file rendered from the page capture " +
+                            "(no print dialog); pages are raster images, " +
+                            "text is not selectable. Background rendering " +
+                            "is Experimental."
+                    )
             )
+        } finally {
+            bitmap.recycle()
         }
-        return jsonResult(
-            JSONObject()
-                .put("filename", file.name).put("path", file.absolutePath)
-                .put("sizeBytes", file.length())
-                .put("pageCount", if (pageCount > 0) pageCount else JSONObject.NULL)
-                .put("pageSize", pageSize).put("landscape", landscape)
-                .put("browserForeground", McpRegistry.activityResumed)
-                .put(
-                    "note", "PDF file rendered via the WebView print adapter " +
-                        "(no print dialog). Background rendering is Experimental."
-                )
-        )
     }
 
     /** Shared implicit-role / accessible-name JS for find_elements. */
