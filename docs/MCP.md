@@ -173,7 +173,8 @@ always creates a new profile. `tab_group` groups are MCP-managed
 metadata persisted per profile (no native tab-group UI yet; dead tab
 ids pruned). `reading_list` is the bookmarks folder `Reading List`
 (list/add/remove/open; add defaults to the active tab). `share_page`
-opens the system share chooser — the user picks the target.
+opens the system share chooser (Sky foreground required; background
+activity launch is blocked by Android) — the user picks the target.
 `voice_search` opens the system speech recognizer (Sky foreground,
 microphone permission, user speaks) and navigates to the transcript
 search unless `navigate=false`; `status` reports recognizer/permission
