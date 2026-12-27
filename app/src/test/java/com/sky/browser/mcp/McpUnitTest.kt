@@ -30,7 +30,13 @@ class McpUnitTest {
                 "get_attribute", "set_attribute", "get_storage", "set_storage",
                 "remove_storage", "clear_storage", "pdf_print", "reader_mode",
                 "translate", "block_domain", "unblock_domain",
-                "list_blocked_domains", "set_proxy", "set_user_agent", "clear_data"
+                "list_blocked_domains", "set_proxy", "set_user_agent", "clear_data",
+                "get_text_content", "inner_html", "wait_for_navigation",
+                "wait_for_network_idle", "intercept_request", "emulate_device",
+                "set_geolocation", "set_timezone", "get_clipboard",
+                "set_clipboard", "dialog_handle", "frame_query",
+                "shadow_dom_query", "performance_metrics",
+                "accessibility_tree", "save_page"
             ),
             names
         )
@@ -207,5 +213,76 @@ class McpUnitTest {
         McpRegistry.setActivityResumed(true)
         assertEquals(true, McpRegistry.activityResumed)
         McpRegistry.setActivityResumed(false)
+    }
+
+    @Test
+    fun interceptPatternMatching() {
+        assertTrue(McpIntercept.matches("api/users", "https://x.com/api/users?page=1"))
+        assertTrue(!McpIntercept.matches("api/users", "https://x.com/api/groups"))
+        assertTrue(McpIntercept.matches("*.example.com/*", "https://a.example.com/x/y"))
+        assertTrue(McpIntercept.matches("*api*users*", "https://x.com/api/v1/users"))
+        assertTrue(!McpIntercept.matches("*.example.com/*", "https://example.org/x"))
+        assertTrue(!McpIntercept.matches("", "https://example.com/"))
+        // Regex metacharacters in literal parts are not regex.
+        assertTrue(!McpIntercept.matches("a+b", "https://x.com/aab"))
+        assertTrue(McpIntercept.matches("a+b", "https://x.com/a+b"))
+    }
+
+    @Test
+    fun interceptRulesPerProfileAndListHidesBody() {
+        McpIntercept.clearAll()
+        McpIntercept.add("p1", McpIntercept.Rule("api", "mock", 201, "{\"secret\":1}", "application/json"))
+        McpIntercept.add("p1", McpIntercept.Rule("api", "mock", 202, "{}", "application/json"))
+        McpIntercept.add("p2", McpIntercept.Rule("ads", "block"))
+        assertEquals(1, McpIntercept.list("p1").size) // same pattern+mode replaces
+        assertEquals(202, McpIntercept.list("p1")[0].status)
+        val json = McpIntercept.listJson("p1").toString()
+        assertTrue(!json.contains("secret"))
+        assertTrue(json.contains("bodyChars"))
+        McpIntercept.remove("p1", "api")
+        assertEquals(0, McpIntercept.list("p1").size)
+        assertEquals(1, McpIntercept.list("p2").size)
+        McpIntercept.clearAll()
+        assertEquals(0, McpIntercept.list("p2").size)
+        // Inert while MCP disabled (default in tests).
+        McpIntercept.add("p1", McpIntercept.Rule("api", "block"))
+        assertNull(McpIntercept.responseFor("p1", "https://x.com/api"))
+        McpIntercept.clearAll()
+    }
+
+    @Test
+    fun overrideScriptBuilders() {
+        val geo = McpOverrides.geolocationScript(-6.2, 106.8, 25.0)
+        assertTrue(geo.contains("latitude:-6.2"))
+        assertTrue(geo.contains("getCurrentPosition"))
+        assertTrue(geo.contains("watchPosition"))
+        val tz = McpOverrides.timezoneScript("Asia/Jakarta")
+        assertTrue(tz.contains("Asia\\/Jakarta"))
+        assertTrue(tz.contains("getTimezoneOffset"))
+        assertTrue(tz.contains("resolvedOptions"))
+        assertTrue(McpOverrides.clearTimezoneScript().contains("__skyMcpTzOrig"))
+        assertTrue(McpOverrides.clearGeolocationScript().contains("__skyMcpGeoOrig"))
+        assertTrue(McpOverrides.emulationScript(390, 2.0, true).contains("width=390"))
+    }
+
+    @Test
+    fun archiveFilenameSanitized() {
+        assertEquals("page.mhtml", McpOverrides.sanitizeArchiveFilename("page"))
+        assertEquals("page.mhtml", McpOverrides.sanitizeArchiveFilename("../page.mhtml"))
+        assertEquals("a_b_c.mhtml", McpOverrides.sanitizeArchiveFilename("a b:c"))
+        assertEquals("sky-page.mhtml", McpOverrides.sanitizeArchiveFilename(""))
+        assertEquals("sky-page.mhtml", McpOverrides.sanitizeArchiveFilename(null))
+        assertTrue(!McpOverrides.sanitizeArchiveFilename("../../etc/passwd").contains("/"))
+    }
+
+    @Test
+    fun dialogDecisionInertWhenMcpDisabled() {
+        McpOverrides.clearAll()
+        McpOverrides.setDialogPolicy("p1", "accept", "hello")
+        // MCP disabled by default in tests: existing UI must win.
+        assertNull(McpOverrides.dialogDecision("p1", "confirm", "https://example.com/", "sure?"))
+        assertEquals("accept", McpOverrides.dialogState("p1")?.policy)
+        McpOverrides.clearAll()
+        assertNull(McpOverrides.dialogState("p1"))
     }
 }

@@ -71,6 +71,17 @@ object McpPageLog {
         return JSONArray().also { arr -> items.forEach { arr.put(it.toJson()) } }
     }
 
+    /** Last network request time for a tab (wait_for_network_idle). */
+    fun lastNetworkAt(tabId: String): Long? {
+        val deque = network[tabId] ?: return null
+        return synchronized(deque) { deque.lastOrNull()?.atMs }
+    }
+
+    fun networkCount(tabId: String): Int {
+        val deque = network[tabId] ?: return 0
+        return synchronized(deque) { deque.size }
+    }
+
     fun clear(tabId: String) {
         network.remove(tabId)
         console.remove(tabId)
