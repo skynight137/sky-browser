@@ -252,9 +252,9 @@ object McpTools {
                 JSONObject().put("timezoneId", prop("string", "IANA zone, e.g. Asia/Jakarta (alias: timezone)."))
                     .put("timezone", prop("string", "Alias of timezoneId."))
                     .put("clear", prop("boolean", "Remove override.")).put("tabId", tabId)))
-            .put(tool("get_clipboard", "Read the Android clipboard. Android 10+ may return empty while Sky is backgrounded; that is reported honestly. Requires the evaluate_js opt-in.",
+            .put(tool("get_clipboard", "Read the Android clipboard. Android 10+ requires window focus for reads (resumed is not enough); blocked/empty reads return diagnostics (windowFocused, hasPrimaryClip, mimeTypes, lastSetByMcp) and an honest note, never fabricated. Requires the evaluate_js opt-in.",
                 JSONObject()))
-            .put(tool("set_clipboard", "Write text to the Android clipboard (cap 100000 chars). Requires the evaluate_js opt-in.",
+            .put(tool("set_clipboard", "Write text to the Android clipboard (cap 100000 chars) with readback verification when reads are permitted. Requires the evaluate_js opt-in.",
                 JSONObject().put("text", prop("string", "Text to copy.")), listOf("text")))
             .put(tool("dialog_handle", "Auto-handle JS alert/confirm/prompt with policy accept|dismiss|off (promptText answers prompts); action=status returns policy + last handled dialog. No policy = normal UI. Requires the evaluate_js opt-in.",
                 JSONObject().put("policy", prop("string", "'accept', 'dismiss', or 'off'."))
@@ -2398,33 +2398,88 @@ object McpTools {
                 "text is not rewritten. Re-injected on navigation, in-memory."))
     }
 
+    /**
+     * Honest explanation for a clipboard read. Android 10+ requires
+     * window focus for reads; a resumed-but-unfocused activity reads
+     * empty, and some OEM builds (MIUI) add a per-app clipboard-read
+     * permission that also returns empty even when focused.
+     */
+    internal fun clipboardNote(empty: Boolean, windowFocused: Boolean, resumed: Boolean): String =
+        when {
+            !empty -> "Clipboard text (capped)."
+            !resumed -> "Empty clipboard, or Android 10+ background-read " +
+                "restriction while Sky is not foreground. Never fabricated."
+            !windowFocused -> "Sky is resumed but its window does not hold " +
+                "input focus; Android 10+ blocks clipboard reads without " +
+                "window focus. Tap the page and retry. Never fabricated."
+            else -> "Clipboard read returned empty with window focus held: " +
+                "clipboard is empty, or an OEM per-app clipboard-read " +
+                "permission (e.g. MIUI App info > Permissions > Clipboard) " +
+                "is denying reads. Never fabricated."
+        }
+
     private fun clipboardManager(): android.content.ClipboardManager {
-        val app = viewModel().getApplication<android.app.Application>()
+        // Prefer the Activity context: clipboard read access is tied to
+        // the focused window, and some OEM builds (MIUI) only honour
+        // reads issued for the foreground window's context.
+        val context: android.content.Context = McpRegistry.activity()
+            ?: viewModel().getApplication<android.app.Application>()
         return onMain {
-            app.getSystemService(android.content.Context.CLIPBOARD_SERVICE)
+            context.getSystemService(android.content.Context.CLIPBOARD_SERVICE)
                 as android.content.ClipboardManager
         }
+    }
+
+    /** One clipboard read attempt; null text = blocked or empty. */
+    private fun readClipboardOnce(
+        manager: android.content.ClipboardManager
+    ): Triple<String?, Boolean, List<String>> = onMain {
+        runCatching {
+            val clip = manager.primaryClip
+            val context: android.content.Context = McpRegistry.activity()
+                ?: viewModel().getApplication<android.app.Application>()
+            val text = clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.let { item ->
+                item.text?.toString() ?: item.htmlText
+                    ?: runCatching { item.coerceToText(context)?.toString() }.getOrNull()
+            }
+            val mimes = clip?.description?.let { desc ->
+                (0 until desc.mimeTypeCount).map { desc.getMimeType(it) }
+            } ?: emptyList()
+            Triple(text, manager.hasPrimaryClip(), mimes)
+        }.getOrDefault(Triple(null, false, emptyList()))
     }
 
     private fun getClipboard(): JSONObject {
         requireInteractionOptIn("get_clipboard")
         val manager = clipboardManager()
-        val text = onMain {
-            runCatching {
-                manager.primaryClip?.takeIf { it.itemCount > 0 }
-                    ?.getItemAt(0)?.let { it.text?.toString() ?: it.htmlText }
-            }.getOrNull()
+        var (text, hasClip, mimes) = readClipboardOnce(manager)
+        // Resumed but empty: window focus may still be settling after
+        // the user brings Sky forward; retry briefly before reporting.
+        var attempts = 1
+        while (text.isNullOrEmpty() && McpRegistry.activityResumed && attempts < 4) {
+            Thread.sleep(400)
+            val retry = readClipboardOnce(manager)
+            text = retry.first; hasClip = retry.second; mimes = retry.third
+            attempts++
         }
         val value = text ?: ""
-        return jsonResult(JSONObject()
+        val focused = McpRegistry.windowFocused
+        val result = JSONObject()
             .put("text", value.take(100_000))
             .put("truncated", value.length > 100_000)
             .put("empty", value.isEmpty())
             .put("browserForeground", McpRegistry.activityResumed)
-            .put("note", if (value.isEmpty())
-                "Empty clipboard, or Android 10+ background-read restriction " +
-                    "while Sky is not foreground. Never fabricated."
-            else "Clipboard text (capped)."))
+            .put("windowFocused", focused)
+            .put("hasPrimaryClip", hasClip)
+            .put("mimeTypes", org.json.JSONArray(mimes))
+            .put("attempts", attempts)
+            .put("note", clipboardNote(value.isEmpty(), focused, McpRegistry.activityResumed))
+        if (McpRegistry.lastClipboardSetChars >= 0) {
+            result.put("lastSetByMcp", JSONObject()
+                .put("chars", McpRegistry.lastClipboardSetChars)
+                .put("atMs", McpRegistry.lastClipboardSetAtMs))
+        }
+        return jsonResult(result)
     }
 
     private fun setClipboard(args: JSONObject): JSONObject {
@@ -2436,7 +2491,18 @@ object McpTools {
         onMain {
             manager.setPrimaryClip(android.content.ClipData.newPlainText("Sky MCP", text))
         }
-        return jsonResult(JSONObject().put("set", true).put("chars", text.length))
+        McpRegistry.recordClipboardSet(text.length)
+        // Readback proves the write landed when reads are permitted;
+        // a blocked readback is reported, never claimed as verified.
+        val (readback, hasClip, _) = readClipboardOnce(manager)
+        return jsonResult(JSONObject()
+            .put("set", true)
+            .put("chars", text.length)
+            .put("verified", readback == text)
+            .put("readbackEmpty", readback.isNullOrEmpty())
+            .put("hasPrimaryClip", hasClip)
+            .put("windowFocused", McpRegistry.windowFocused)
+            .put("browserForeground", McpRegistry.activityResumed))
     }
 
     private fun dialogHandle(args: JSONObject): JSONObject {

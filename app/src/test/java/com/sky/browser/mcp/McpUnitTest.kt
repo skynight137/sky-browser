@@ -430,6 +430,15 @@ class McpUnitTest {
     }
 
     @Test
+    fun clipboardNoteDistinguishesFocusStates() {
+        assertTrue(McpTools.clipboardNote(false, true, true).contains("capped"))
+        assertTrue(McpTools.clipboardNote(true, false, false).contains("background-read"))
+        // Redmi foreground bug: resumed but window unfocused reads empty.
+        assertTrue(McpTools.clipboardNote(true, false, true).contains("window focus"))
+        assertTrue(McpTools.clipboardNote(true, true, true).contains("MIUI"))
+    }
+
+    @Test
     fun qrDecodeRoundTrip() {
         val bitmap = com.sky.browser.ui.components.QrCodeGenerator
             .generateBitmap("https://example.com/sky-qr", targetSizePx = 512)

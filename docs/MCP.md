@@ -96,8 +96,12 @@ for `frameSelector`, `innerSelector` for `selector`, `query` for `text`.
 every navigation (timezone covers `Intl.DateTimeFormat` defaults and
 `Date.getTimezoneOffset`; `Date.toString()` text is not rewritten).
 `get_clipboard` may return empty while Sky is backgrounded (Android 10+
-background-read restriction) — reported as empty with a note, never
-fabricated. `dialog_handle` policy auto-answers alert/confirm/prompt
+background-read restriction) or resumed without window focus (reads
+require input focus, not just a resumed activity; some OEM builds such
+as MIUI add a per-app clipboard-read permission). Blocked/empty reads
+return diagnostics (`windowFocused`, `hasPrimaryClip`, `mimeTypes`,
+`lastSetByMcp`) with an honest note, never fabricated; `set_clipboard`
+reports readback `verified` when reads are permitted. `dialog_handle` policy auto-answers alert/confirm/prompt
 (in-memory, last dialog recorded as type/domain/capped message);
 `off`/no policy leaves the normal UI. `frame_query` is same-origin only;
 cross-origin frames return a clear error result. `shadow_dom_query`
