@@ -94,6 +94,7 @@ object McpOverrides {
         val parts = mutableListOf<String>()
         geo[profileId]?.let { parts += geolocationScript(it.latitude, it.longitude, it.accuracy) }
         timezone[profileId]?.let { parts += timezoneScript(it) }
+        emulation[profileId]?.let { parts += emulationScript(it.width, 0.0, it.mobile) }
         return parts.takeIf { it.isNotEmpty() }?.joinToString("\n")
     }
 
@@ -196,19 +197,35 @@ object McpOverrides {
         })()
     """.trimIndent()
 
-    /** Viewport-meta emulation script (approximation; no true CDP in WebView). */
-    fun emulationScript(width: Int, deviceScaleFactor: Double, mobile: Boolean): String = """
+    /**
+     * Viewport-meta emulation script (approximation; no true CDP in
+     * WebView). Exact innerWidth: layout width is
+     * max(metaWidth, deviceCssWidth / initialScale), so initialScale
+     * must be deviceCssWidth / width — the old 1/deviceScaleFactor
+     * gave innerWidth 360 for width=390 at DSF 1 and 720 at DSF 2 on
+     * a 360-CSS-px device. [scale] <= 0 computes it in-page from
+     * screen.width (device CSS width, unaffected by viewport meta);
+     * the tool passes an explicit corrected scale when polling shows
+     * the observed innerWidth is still off. deviceScaleFactor cannot
+     * change devicePixelRatio in WebView and is reported, not faked.
+     */
+    fun emulationScript(width: Int, scale: Double, mobile: Boolean): String = """
         (function(){
+          var scale=$scale;
           try{
+            if(!(scale>0))scale=(window.screen.width||window.innerWidth)/$width;
             var meta=document.querySelector('meta[name=viewport]');
             if(!meta){meta=document.createElement('meta');meta.name='viewport';
               (document.head||document.documentElement).appendChild(meta);}
-            if(!window.__skyMcpViewportOrig)window.__skyMcpViewportOrig=meta.getAttribute('content');
-            meta.setAttribute('content','width=$width, initial-scale='+(1/$deviceScaleFactor)+
-              ', maximum-scale='+(1/$deviceScaleFactor)+', user-scalable=no');
+            if(window.__skyMcpViewportOrig===undefined)
+              window.__skyMcpViewportOrig=meta.getAttribute('content');
+            meta.setAttribute('content','width=$width, initial-scale='+scale+
+              ', minimum-scale='+scale+', maximum-scale='+scale+
+              ', user-scalable=no');
           }catch(e){}
           return {innerWidth:window.innerWidth,innerHeight:window.innerHeight,
-            devicePixelRatio:window.devicePixelRatio,mobile:$mobile};
+            devicePixelRatio:window.devicePixelRatio,screenWidth:window.screen.width,
+            scale:scale,mobile:$mobile};
         })()
     """.trimIndent()
 
@@ -218,6 +235,7 @@ object McpOverrides {
             var meta=document.querySelector('meta[name=viewport]');
             if(meta){
               if(window.__skyMcpViewportOrig)meta.setAttribute('content',window.__skyMcpViewportOrig);
+              else if(window.__skyMcpViewportOrig===null)meta.remove();
               else meta.removeAttribute('content');
             }
             delete window.__skyMcpViewportOrig;

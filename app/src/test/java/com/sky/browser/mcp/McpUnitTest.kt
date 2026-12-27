@@ -262,7 +262,14 @@ class McpUnitTest {
         assertTrue(tz.contains("resolvedOptions"))
         assertTrue(McpOverrides.clearTimezoneScript().contains("__skyMcpTzOrig"))
         assertTrue(McpOverrides.clearGeolocationScript().contains("__skyMcpGeoOrig"))
-        assertTrue(McpOverrides.emulationScript(390, 2.0, true).contains("width=390"))
+        val emu = McpOverrides.emulationScript(390, 0.0, true)
+        assertTrue(emu.contains("width=390"))
+        // Exact width: scale computed as deviceCssWidth/width in-page,
+        // not 1/deviceScaleFactor (gave 360/720 for width 390 live).
+        assertTrue(emu.contains("window.screen.width"))
+        assertTrue(emu.contains("/390"))
+        assertTrue(emu.contains("initial-scale="))
+        assertTrue(McpOverrides.emulationScript(390, 0.923, true).contains("var scale=0.923"))
     }
 
     @Test
