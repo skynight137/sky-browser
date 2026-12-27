@@ -257,7 +257,7 @@ class McpUnitTest {
         assertTrue(geo.contains("getCurrentPosition"))
         assertTrue(geo.contains("watchPosition"))
         val tz = McpOverrides.timezoneScript("Asia/Jakarta")
-        assertTrue(tz.contains("\"Asia/Jakarta\""))
+        assertTrue(tz.contains("Asia\\/Jakarta"))
         assertTrue(tz.contains("getTimezoneOffset"))
         assertTrue(tz.contains("resolvedOptions"))
         assertTrue(McpOverrides.clearTimezoneScript().contains("__skyMcpTzOrig"))
