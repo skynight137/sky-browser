@@ -4406,7 +4406,12 @@ object McpTools {
               function walkRules(rules,sheet){
                 for(var i=0;i<rules.length;i++){
                   var rule=rules[i];
-                  if(rule.cssRules){walkRules(rule.cssRules,sheet);continue;}
+                  // CSSStyleRule also exposes cssRules (nesting) in
+                  // Chromium: selector rules must count first, or every
+                  // style rule recurses into its empty nested list and
+                  // coverage reports 0 rules (emulator e2e batch5).
+                  if(!rule.selectorText&&rule.cssRules&&rule.cssRules.length){
+                    walkRules(rule.cssRules,sheet);continue;}
                   if(!rule.selectorText)continue;
                   totalRules++;sheet.rules++;
                   if(selectorUsed(rule.selectorText)){usedRules++;sheet.used++;}
@@ -5045,6 +5050,15 @@ object McpTools {
 
     private fun sharePage(args: JSONObject): JSONObject {
         requireInteractionOptIn("share_page")
+        if (!McpRegistry.activityResumed) {
+            // Background activity launch is deferred/blocked by Android:
+            // startActivity returns but no chooser appears (emulator
+            // e2e batch5: top stayed launcher). Refuse honestly.
+            throw McpToolException(
+                "share_page needs Sky in the foreground for the system " +
+                    "share chooser; bring it to the foreground and retry."
+            )
+        }
         val tabId = resolveTabId(args)
         val vm = viewModel()
         val tab = vm.currentTabs.value.firstOrNull { it.id == tabId }
@@ -5071,8 +5085,7 @@ object McpTools {
         return jsonResult(JSONObject().put("chooserOpened", true)
             .put("domain", McpLog.domainOf(url))
             .put("browserForeground", McpRegistry.activityResumed)
-            .put("note", "System share chooser opened; the user picks the " +
-                "target app. Background activity launch may be deferred by Android."))
+            .put("note", "System share chooser opened; the user picks the target app."))
     }
 
     private fun voiceSearch(args: JSONObject): JSONObject {
