@@ -2785,6 +2785,7 @@ object McpTools {
         }
     }
 
+    @SuppressLint("ThreadConstraint")
     private fun screenshotElement(args: JSONObject): JSONObject {
         val tabId = resolveTabId(args)
         val selector = selectorArg(args)
@@ -2861,6 +2862,7 @@ object McpTools {
         }
     }
 
+    @SuppressLint("ThreadConstraint")
     private fun screenshotFullPage(args: JSONObject): JSONObject {
         val tabId = resolveTabId(args)
         val dims = jsJson(
@@ -2984,6 +2986,7 @@ object McpTools {
         }
     }
 
+    @SuppressLint("ThreadConstraint")
     private fun recordVideo(args: JSONObject): JSONObject {
         val tabId = resolveTabId(args)
         val durationMs = args.optLong("durationMs", 3_000).coerceIn(500, 10_000)
@@ -3769,6 +3772,7 @@ object McpTools {
         return jsonResult(result)
     }
 
+    @SuppressLint("ThreadConstraint")
     private fun printToPdf(args: JSONObject): JSONObject {
         // PrintDocumentAdapter.Layout/WriteResultCallback constructors
         // are package-private: an app cannot drive the WebView print
