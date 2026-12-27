@@ -30,6 +30,13 @@ object PageRender {
     @Volatile var suppressScrollPoke: Boolean = false
         private set
 
+    /** Restore scroll without poking the scroll listener (feedback loop). */
+    fun restoreScroll(webView: WebView, scrollX: Int, scrollY: Int) {
+        if (webView.scrollX == scrollX && webView.scrollY == scrollY) return
+        suppressScrollPoke = true
+        try { webView.scrollTo(scrollX, scrollY) } finally { suppressScrollPoke = false }
+    }
+
     /** Latest non-blank render per tab, from the periodic loop. */
     private class Cached(val bitmap: Bitmap, val atMs: Long)
     private val cache = ConcurrentHashMap<String, Cached>()

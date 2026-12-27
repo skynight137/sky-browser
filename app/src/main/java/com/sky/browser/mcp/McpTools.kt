@@ -2679,6 +2679,41 @@ object McpTools {
     }
 
     /**
+     * Force a measure/layout pass at the current (or display) size,
+     * preserving scroll. Main thread only. An attached but
+     * backgrounded WebView gets no vsync/window traversal, so
+     * invalidate() alone never regenerates the display list and a
+     * cold draw/capturePicture is blank (e2e batch4: tab opened
+     * while backgrounded captured blank until first foreground).
+     * Same mechanism PageRender.render uses for KeepFG/screenshot.
+     */
+    private fun forceLayout(webView: android.webkit.WebView) {
+        var width = webView.width
+        var height = webView.height
+        if (width <= 0 || height <= 0) {
+            val metrics = webView.resources.displayMetrics
+            width = metrics.widthPixels.coerceAtLeast(1)
+            height = metrics.heightPixels.coerceAtLeast(1)
+        }
+        if (width <= 0 || height <= 0 || width > 8192 || height > 8192) return
+        val scrollX = webView.scrollX
+        val scrollY = webView.scrollY
+        webView.measure(
+            android.view.View.MeasureSpec.makeMeasureSpec(
+                width, android.view.View.MeasureSpec.EXACTLY
+            ),
+            android.view.View.MeasureSpec.makeMeasureSpec(
+                height, android.view.View.MeasureSpec.EXACTLY
+            )
+        )
+        webView.layout(0, 0, width, height)
+        com.sky.browser.foreground.PageRender.restoreScroll(
+            webView, scrollX, scrollY
+        )
+        webView.invalidate()
+    }
+
+    /**
      * Fresh viewport capture as a Bitmap (caller recycles), sharing
      * screenshot's background defences: software layer, offscreen
      * measure/layout when never laid out, capturePicture fallback
@@ -2716,24 +2751,9 @@ object McpTools {
             return onMain {
                 runCatching { webView.onResume() }
                 runCatching { webView.resumeTimers() }
-                var width = webView.width
-                var height = webView.height
-                if (width <= 0 || height <= 0) {
-                    val metrics = webView.resources.displayMetrics
-                    width = metrics.widthPixels.coerceAtLeast(1)
-                    height = metrics.heightPixels.coerceAtLeast(1)
-                    webView.measure(
-                        android.view.View.MeasureSpec.makeMeasureSpec(
-                            width, android.view.View.MeasureSpec.EXACTLY
-                        ),
-                        android.view.View.MeasureSpec.makeMeasureSpec(
-                            height, android.view.View.MeasureSpec.EXACTLY
-                        )
-                    )
-                    webView.layout(0, 0, width, height)
-                    width = webView.width
-                    height = webView.height
-                }
+                forceLayout(webView)
+                val width = webView.width
+                val height = webView.height
                 if (width <= 0 || height <= 0 || width > 8192 || height > 8192) {
                     throw McpToolException(
                         "Tab is not laid out (width=$width height=$height)." + backgroundNote()
@@ -2757,6 +2777,28 @@ object McpTools {
                         canvas.withTranslation(
                             -webView.scrollX.toFloat(), -webView.scrollY.toFloat()
                         ) { picture.draw(canvas) }
+                    }
+                }
+                if (isBlank(bitmap)) {
+                    // Last resort, same proven path as screenshot:
+                    // PageRender (KeepFG loop render / fresh cache).
+                    // Copy: the cache owns its bitmap, callers recycle.
+                    val rendered = runCatching {
+                        com.sky.browser.foreground.PageRender.render(
+                            webView, tabId, maxWidth
+                        )
+                    }.getOrNull() ?: com.sky.browser.foreground.PageRender
+                        .cached(tabId)
+                    if (rendered != null && !rendered.isRecycled &&
+                        !isBlank(rendered)
+                    ) {
+                        val copy = rendered.copy(
+                            Bitmap.Config.ARGB_8888, false
+                        )
+                        if (copy != null) {
+                            bitmap.recycle()
+                            return@onMain copy
+                        }
                     }
                 }
                 bitmap
@@ -2888,6 +2930,7 @@ object McpTools {
             val picture = onMain {
                 runCatching { webView.onResume() }
                 runCatching { webView.resumeTimers() }
+                runCatching { forceLayout(webView) }
                 @Suppress("DEPRECATION")
                 runCatching { webView.capturePicture() }.getOrNull()
             }
@@ -3300,7 +3343,7 @@ object McpTools {
             (function(){var log=window.__skyMcpWs||[];
             var events=log.slice(-$limit);
             var total=log.length;
-            if($clear)window.__skyMcpWs=[];
+            if($clear&&window.__skyMcpWs)window.__skyMcpWs.length=0;
             return {events:events,total:total,url:location.href.split('?')[0]};})()
             """.trimIndent()
         )
@@ -3821,6 +3864,7 @@ object McpTools {
             val picture = onMain {
                 runCatching { webView.onResume() }
                 runCatching { webView.resumeTimers() }
+                runCatching { forceLayout(webView) }
                 @Suppress("DEPRECATION")
                 runCatching { webView.capturePicture() }.getOrNull()
             }
@@ -4058,6 +4102,18 @@ object McpTools {
               // Text search prefers leaf-ish matches: skip ancestors
               // whose whole text merely contains a child's match when
               // the element has element children with the same text.
+              // (E2E batch4: html/body/fixture div matched before the
+              // actual button.)
+              if(wantText&&el.children&&el.children.length){
+                var childMatch=false;
+                for(var ci=0;ci<el.children.length;ci++){
+                  var ct=(el.children[ci].innerText||
+                    el.children[ci].textContent||'').trim()
+                    .replace(/\s+/g,' ');
+                  if(matches(ct,wantText)){childMatch=true;break;}
+                }
+                if(childMatch)continue;
+              }
               total++;
               if(out.length<$limit){
                 var r=el.getBoundingClientRect();

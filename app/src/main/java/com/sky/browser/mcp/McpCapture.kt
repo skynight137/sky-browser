@@ -48,7 +48,14 @@ object McpCapture {
             if (out.size >= 20) break
             val key = name.trim().lowercase()
             if (key.isEmpty() || key in sensitiveHeaders) continue
-            out[key] = value.take(200)
+            // Referer carries the page URL, query included (tokens live
+            // there): strip query/fragment like every recorded URL.
+            // E2E batch4: HAR leaked the page query via Referer verbatim.
+            out[key] = if (key == "referer") {
+                value.substringBefore('?').substringBefore('#').take(200)
+            } else {
+                value.take(200)
+            }
         }
         return out
     }
@@ -174,7 +181,6 @@ object McpCapture {
             count:(window.__skyMcpWs||[]).length};
           window.__skyMcpWsHook=true;
           window.__skyMcpWs=window.__skyMcpWs||[];
-          var log=window.__skyMcpWs;
           function strip(u){return String(u||'').split('?')[0].split('#')[0].slice(0,500);}
           function preview(d){
             if(typeof d==='string')return {kind:'text',chars:d.length,
@@ -186,6 +192,10 @@ object McpCapture {
             return {kind:typeof d};
           }
           function push(ev){
+            // Resolve the array dynamically: a reader clearing by
+            // replacing window.__skyMcpWs must not orphan this closure
+            // onto the old array (e2e batch4: events after clear lost).
+            var log=window.__skyMcpWs=window.__skyMcpWs||[];
             ev.atMs=Date.now();log.push(ev);
             while(log.length>200)log.shift();
           }
@@ -216,7 +226,7 @@ object McpCapture {
           Wrapped.CLOSING=Orig.CLOSING;Wrapped.CLOSED=Orig.CLOSED;
           try{window.WebSocket=Wrapped;}catch(e){
             return {hooked:false,error:String(e)};}
-          return {hooked:true,existing:false,count:log.length};
+          return {hooked:true,existing:false,count:window.__skyMcpWs.length};
         })()
     """.trimIndent()
 
