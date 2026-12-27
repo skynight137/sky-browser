@@ -76,9 +76,14 @@ profile (pattern = substring or `*` wildcard on the full URL, mock bodies
 capped at 100k chars and never echoed by `list`), enforced in
 `shouldInterceptRequest`, and cleared when the MCP server stops — nothing
 is persisted. `emulate_device` is an approximation: WebView has no CDP
-device emulation, so viewport width/scale go through the meta viewport
-plus WebView settings and an optional user agent; observed height follows
-the real WebView and touch/pointer type is not changed.
+device emulation, so exact `innerWidth` is driven through the meta
+viewport (`width` + `initial-scale=deviceCssWidth/width`, polled with
+scale correction; `exactWidth` in the result) plus WebView settings and
+an optional user agent, re-injected on navigation until `clear=true`;
+`devicePixelRatio`, observed height and touch/pointer type stay real.
+Parameter aliases: `set_timezone` accepts `timezone` for `timezoneId`;
+`frame_query` accepts `iframeSelector`/`frame`/`iframe`/`frameIndex`
+for `frameSelector`, `innerSelector` for `selector`, `query` for `text`.
 `set_geolocation`/`set_timezone` are JS-level overrides re-injected on
 every navigation (timezone covers `Intl.DateTimeFormat` defaults and
 `Date.getTimezoneOffset`; `Date.toString()` text is not rewritten).

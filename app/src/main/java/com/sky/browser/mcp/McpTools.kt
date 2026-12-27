@@ -234,7 +234,7 @@ object McpTools {
                     .put("status", prop("integer", "Mock HTTP status, default 200."))
                     .put("body", prop("string", "Mock body, cap 100000 chars."))
                     .put("contentType", prop("string", "Mock content type, default text/plain."))))
-            .put(tool("emulate_device", "Approximate device emulation: viewport meta width/scale + WebView settings + optional userAgent (no true CDP emulation in WebView; height/touch are approximated). clear=true resets. Requires the evaluate_js opt-in.",
+            .put(tool("emulate_device", "Approximate device emulation: exact innerWidth via viewport meta width + initial-scale=deviceCssWidth/width, polled with correction (exactWidth in result) + WebView settings + optional userAgent. No true CDP in WebView: devicePixelRatio/height/touch stay real. Re-injected on navigation until clear=true. Requires the evaluate_js opt-in.",
                 JSONObject().put("width", prop("integer", "Viewport width CSS px."))
                     .put("height", prop("integer", "Requested height CSS px (observed height follows the WebView)."))
                     .put("deviceScaleFactor", prop("number", "Default 1."))
@@ -247,8 +247,9 @@ object McpTools {
                     .put("longitude", prop("number", "-180..180."))
                     .put("accuracy", prop("number", "Metres, default 10."))
                     .put("clear", prop("boolean", "Remove override.")).put("tabId", tabId)))
-            .put(tool("set_timezone", "Override Intl.DateTimeFormat timeZone + Date.getTimezoneOffset (JS-level approximation, re-injected on navigation, in-memory). clear=true restores. Requires the evaluate_js opt-in.",
-                JSONObject().put("timezoneId", prop("string", "IANA zone, e.g. Asia/Jakarta."))
+            .put(tool("set_timezone", "Override Intl.DateTimeFormat timeZone + Date.getTimezoneOffset (JS-level approximation, re-injected on navigation, in-memory). timezoneId (alias timezone). clear=true restores. Requires the evaluate_js opt-in.",
+                JSONObject().put("timezoneId", prop("string", "IANA zone, e.g. Asia/Jakarta (alias: timezone)."))
+                    .put("timezone", prop("string", "Alias of timezoneId."))
                     .put("clear", prop("boolean", "Remove override.")).put("tabId", tabId)))
             .put(tool("get_clipboard", "Read the Android clipboard. Android 10+ may return empty while Sky is backgrounded; that is reported honestly. Requires the evaluate_js opt-in.",
                 JSONObject()))
@@ -258,11 +259,17 @@ object McpTools {
                 JSONObject().put("policy", prop("string", "'accept', 'dismiss', or 'off'."))
                     .put("promptText", prop("string", "Answer for prompt() on accept."))
                     .put("action", prop("string", "'status' to read policy/last dialog."))))
-            .put(tool("frame_query", "Query inside a same-origin iframe: elements by selector, frame text, or text search. Cross-origin frames return a clear error result.",
-                JSONObject().put("frameSelector", prop("string", "CSS selector of the iframe/frame."))
-                    .put("selector", prop("string", "CSS selector inside the frame."))
-                    .put("text", prop("string", "Text to search inside the frame."))
-                    .put("tabId", tabId), listOf("frameSelector")))
+            .put(tool("frame_query", "Query inside a same-origin iframe: elements by selector, frame text, or text search. Cross-origin frames return a clear error result. frameSelector (aliases iframeSelector/frame/iframe) or frameIndex.",
+                JSONObject().put("frameSelector", prop("string", "CSS selector of the iframe/frame (aliases: iframeSelector, frame, iframe)."))
+                    .put("iframeSelector", prop("string", "Alias of frameSelector."))
+                    .put("frame", prop("string", "Alias of frameSelector."))
+                    .put("iframe", prop("string", "Alias of frameSelector."))
+                    .put("frameIndex", prop("integer", "Index into iframe/frame elements, alternative to frameSelector."))
+                    .put("selector", prop("string", "CSS selector inside the frame (alias: innerSelector)."))
+                    .put("innerSelector", prop("string", "Alias of selector."))
+                    .put("text", prop("string", "Text to search inside the frame (alias: query)."))
+                    .put("query", prop("string", "Alias of text."))
+                    .put("tabId", tabId)))
             .put(tool("shadow_dom_query", "Query light DOM + open shadow roots recursively by CSS selector (closed roots are unreachable).",
                 JSONObject().put("selector", prop("string", "CSS selector to match."))
                     .put("hostSelector", prop("string", "Restrict search to these hosts."))
@@ -2114,7 +2121,9 @@ object McpTools {
         onMain {
             runCatching {
                 webView.settings.useWideViewPort = true
-                webView.settings.loadWithOverviewMode = true
+                // Overview mode zooms out to fit and fights the exact
+                // emulated width; restored on clear.
+                webView.settings.loadWithOverviewMode = false
                 webView.settings.textZoom = 100
             }
         }
@@ -2125,17 +2134,40 @@ object McpTools {
                 JSONObject(uaResult.getJSONArray("content").getJSONObject(0).getString("text"))
             }.getOrNull()
         }
-        val observed = jsJson(tabId, McpOverrides.emulationScript(width, dsf, mobile))
+        // Meta changes relayout asynchronously and screen.width can
+        // differ from the layout device width (desktop mode, split
+        // screen): poll innerWidth and correct the scale by the
+        // observed ratio until exact (bounded).
+        var scale = 0.0
+        var observed = jsJson(tabId, McpOverrides.emulationScript(width, scale, mobile))
+        var attempts = 0
+        while (observed.optInt("innerWidth", -1) != width && attempts < 6) {
+            attempts++
+            Thread.sleep(300)
+            val inner = observed.optInt("innerWidth", -1)
+            val usedScale = observed.optDouble("scale", 0.0)
+            scale = if (inner > 0 && usedScale > 0) {
+                // innerWidth = deviceCss / scale => scale *= inner/width.
+                // Only correct once layout had a chance to settle:
+                // first re-read, then adjust if still off.
+                if (attempts >= 2) usedScale * inner.toDouble() / width else usedScale
+            } else 0.0
+            observed = jsJson(tabId, McpOverrides.emulationScript(width, scale, mobile))
+        }
+        val exactWidth = observed.optInt("innerWidth", -1) == width
         return jsonResult(JSONObject()
             .put("width", width).put("height", height)
             .put("deviceScaleFactor", dsf).put("touch", touch).put("mobile", mobile)
+            .put("exactWidth", exactWidth)
             .put("observed", observed)
             .put("userAgentApplied", uaApplied ?: JSONObject.NULL)
             .put("note", "Approximation: WebView has no CDP device emulation. " +
-                "Viewport width/scale are applied via meta viewport; observed " +
-                "innerHeight follows the real WebView height and touch/pointer " +
-                "type is not changed. Reload keeps meta only if the page " +
-                "does not overwrite it; re-apply after navigation."))
+                "innerWidth is driven exact via meta viewport width + " +
+                "initial-scale=deviceCssWidth/width (exactWidth reports the " +
+                "polled result); devicePixelRatio stays the real device " +
+                "value, observed innerHeight follows the real WebView " +
+                "height and touch/pointer type is not changed. Emulation " +
+                "is re-injected on navigation/reload until clear=true."))
     }
 
     private fun setGeolocation(args: JSONObject): JSONObject {
@@ -2185,7 +2217,9 @@ object McpTools {
                 .put("observed", observed ?: JSONObject.NULL))
         }
         val timezoneId = args.optString("timezoneId").trim()
-            .ifBlank { throw McpToolException("timezoneId is required (or clear=true)") }
+            .ifBlank { args.optString("timezone").trim() }
+            .ifBlank { args.optString("tz").trim() }
+            .ifBlank { throw McpToolException("timezoneId (alias timezone) is required (or clear=true)") }
         // java.util.TimeZone (minSdk 24; java.time needs API 26): an
         // unknown id falls back to GMT, so require an exact id match
         // (GMT/UTC themselves are valid ids and match).
@@ -2282,11 +2316,22 @@ object McpTools {
     private fun frameQuery(args: JSONObject): JSONObject {
         val tabId = resolveTabId(args)
         val frameSelector = args.optString("frameSelector")
-            .ifBlank { throw McpToolException("frameSelector is required") }
+            .ifBlank { args.optString("iframeSelector") }
+            .ifBlank { args.optString("frame") }
+            .ifBlank { args.optString("iframe") }
+        val frameIndex = if (args.has("frameIndex")) args.optInt("frameIndex", -1) else -1
+        if (frameSelector.isBlank() && frameIndex < 0) {
+            throw McpToolException(
+                "frameSelector (aliases iframeSelector/frame/iframe) or frameIndex is required")
+        }
         val selector = args.optString("selector")
+            .ifBlank { args.optString("innerSelector") }
         val text = args.optString("text")
+            .ifBlank { args.optString("query") }
         val result = jsJson(tabId, """
-            (function(){var frame=document.querySelector(${JSONObject.quote(frameSelector)});
+            (function(){var frame=${JSONObject.quote(frameSelector)}
+              ?document.querySelector(${JSONObject.quote(frameSelector)})
+              :document.querySelectorAll('iframe,frame')[$frameIndex];
             if(!frame)return {found:false,error:'frame not found'};
             var src=(frame.src||'').split('?')[0].split('#')[0];
             var doc=null;try{doc=frame.contentDocument;}catch(e){}
