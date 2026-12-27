@@ -54,6 +54,30 @@ object McpRegistry {
     }
 
     /**
+     * Whether MainActivity's window holds input focus. Android 10+
+     * clipboard reads require window focus (or default-IME status),
+     * not merely a resumed activity: resumed-but-unfocused (shade,
+     * PiP, another window on top) reads silently return null.
+     */
+    @Volatile var windowFocused: Boolean = false
+        private set
+
+    fun setWindowFocused(focused: Boolean) {
+        windowFocused = focused
+    }
+
+    /** Last set_clipboard write (length/time only, never the text). */
+    @Volatile var lastClipboardSetChars: Int = -1
+        private set
+    @Volatile var lastClipboardSetAtMs: Long = 0L
+        private set
+
+    fun recordClipboardSet(chars: Int) {
+        lastClipboardSetChars = chars
+        lastClipboardSetAtMs = System.currentTimeMillis()
+    }
+
+    /**
      * True while the MCP foreground service runs. WebViews must stay
      * alive (no onPause, timers running, faked visibility) so tools work
      * with Sky backgrounded, like an in-app browser driven remotely.

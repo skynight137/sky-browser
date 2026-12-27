@@ -247,6 +247,11 @@ class MainActivity : ComponentActivity() {
         com.sky.browser.mcp.McpRegistry.setActivityResumed(true)
     }
 
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        com.sky.browser.mcp.McpRegistry.setWindowFocused(hasFocus)
+    }
+
     override fun onPause() {
         com.sky.browser.mcp.McpRegistry.setActivityResumed(false)
         // Capture the page frame while the window/compositor is still
