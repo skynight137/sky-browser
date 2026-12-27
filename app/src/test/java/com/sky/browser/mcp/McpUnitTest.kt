@@ -40,7 +40,11 @@ class McpUnitTest {
                 "screenshot_element", "screenshot_full_page", "record_video",
                 "har_export", "websocket_log", "service_worker",
                 "cache_storage", "indexeddb", "permission_state",
-                "device_info", "print_to_pdf", "find_elements", "assert"
+                "device_info", "print_to_pdf", "find_elements", "assert",
+                "trace", "coverage", "memory_snapshot", "cpu_throttle",
+                "network_throttle", "offline_mode", "clear_all_data",
+                "export_profile", "import_profile", "tab_group",
+                "reading_list", "share_page", "voice_search", "qr_scan"
             ),
             names
         )
@@ -383,5 +387,55 @@ class McpUnitTest {
         assertEquals(235, w[0].toInt() and 0xFF)
         assertEquals(128, w[4].toInt() and 0xFF)
         assertEquals(128, w[5].toInt() and 0xFF)
+    }
+
+    @Test
+    fun batch5Helpers() {
+        // Proxy credentials never exported.
+        assertEquals(
+            "http://proxy.example:8080",
+            McpBatch5.redactProxyUrl("http://user:secret@proxy.example:8080")
+        )
+        assertNull(McpBatch5.redactProxyUrl(""))
+        assertEquals(
+            "sky-trace.json",
+            McpBatch5.sanitizeFilename("../sky-trace", "sky-trace", ".json")
+        )
+        // Tab groups prune dead tabs.
+        val group = McpBatch5.newGroup("Work", "blue", listOf("a", "dead"))
+        val pruned = McpBatch5.pruneGroups(listOf(group), setOf("a"))
+        assertEquals(listOf("a"), pruned.single().tabIds)
+        // Trace JSON: relative microsecond timestamps, network filtered.
+        val trace = McpBatch5.buildTraceJson(
+            startedAtMs = 1_000, endedAtMs = 2_000,
+            pageEntries = org.json.JSONArray().put(
+                JSONObject().put("name", "https://example.com/")
+                    .put("entryType", "navigation")
+                    .put("originEpochMs", 900)
+                    .put("startTimeMs", 200).put("durationMs", 100)
+            ),
+            network = listOf(
+                McpPageLog.NetworkEntry(1_500, "GET", "https://example.com/", true, false),
+                McpPageLog.NetworkEntry(500, "GET", "https://old.example/", true, false)
+            ),
+            console = emptyList()
+        )
+        val events = trace.getJSONArray("traceEvents")
+        assertEquals(2, events.length())
+        assertEquals(100_000L, events.getJSONObject(0).getLong("ts"))
+        // CPU/offline override scripts carry the factor/state.
+        assertTrue(McpOverrides.cpuThrottleScript(4.0).contains("rate=4.0"))
+        assertTrue(McpOverrides.offlineScript(true).contains("'offline'"))
+        assertTrue(McpOverrides.offlineScript(false).contains("'online'"))
+    }
+
+    @Test
+    fun qrDecodeRoundTrip() {
+        val bitmap = com.sky.browser.ui.components.QrCodeGenerator
+            .generateBitmap("https://example.com/sky-qr", targetSizePx = 512)
+        assertNotNull(bitmap)
+        val decoded = McpBatch5.decodeQr(bitmap!!)
+        assertEquals("https://example.com/sky-qr", decoded?.text)
+        assertEquals("QR_CODE", decoded?.format)
     }
 }

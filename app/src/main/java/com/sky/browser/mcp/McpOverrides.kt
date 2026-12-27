@@ -31,6 +31,10 @@ object McpOverrides {
     private val timezone = ConcurrentHashMap<String, String>()
     private val dialogs = ConcurrentHashMap<String, DialogState>()
     private val emulation = ConcurrentHashMap<String, Emulation>()
+    // Batch 5: CPU timer throttle factor, network latency, offline.
+    private val cpuRate = ConcurrentHashMap<String, Double>()
+    private val networkLatencyMs = ConcurrentHashMap<String, Long>()
+    private val offline = ConcurrentHashMap<String, Boolean>()
 
     fun setGeo(profileId: String, value: Geo?) {
         if (value == null) geo.remove(profileId) else geo[profileId] = value
@@ -83,8 +87,26 @@ object McpOverrides {
         return recorded
     }
 
+    fun setCpuRate(profileId: String, rate: Double?) {
+        if (rate == null || rate <= 1.0) cpuRate.remove(profileId)
+        else cpuRate[profileId] = rate
+    }
+    fun cpuRate(profileId: String): Double = cpuRate[profileId] ?: 1.0
+
+    fun setNetworkLatency(profileId: String, latencyMs: Long?) {
+        if (latencyMs == null || latencyMs <= 0) networkLatencyMs.remove(profileId)
+        else networkLatencyMs[profileId] = latencyMs
+    }
+    fun networkLatencyMs(profileId: String): Long = networkLatencyMs[profileId] ?: 0L
+
+    fun setOffline(profileId: String, value: Boolean) {
+        if (value) offline[profileId] = true else offline.remove(profileId)
+    }
+    fun isOffline(profileId: String): Boolean = offline[profileId] == true
+
     fun clearAll() {
         geo.clear(); timezone.clear(); dialogs.clear(); emulation.clear()
+        cpuRate.clear(); networkLatencyMs.clear(); offline.clear()
     }
 
     /** Combined re-injection script for onPageFinished, or null if none. */
@@ -95,6 +117,8 @@ object McpOverrides {
         geo[profileId]?.let { parts += geolocationScript(it.latitude, it.longitude, it.accuracy) }
         timezone[profileId]?.let { parts += timezoneScript(it) }
         emulation[profileId]?.let { parts += emulationScript(it.width, 0.0, it.mobile) }
+        cpuRate[profileId]?.let { parts += cpuThrottleScript(it) }
+        if (offline[profileId] == true) parts += offlineScript(true)
         return parts.takeIf { it.isNotEmpty() }?.joinToString("\n")
     }
 
@@ -241,6 +265,69 @@ object McpOverrides {
             delete window.__skyMcpViewportOrig;
           }catch(e){}
           return {cleared:true,innerWidth:window.innerWidth};
+        })()
+    """.trimIndent()
+
+    /**
+     * CPU throttle approximation: WebView has no CDP CPU throttling,
+     * so page timers/rAF are slowed by [rate] (setTimeout/setInterval
+     * delays multiplied, rAF deferred). Microtasks and synchronous JS
+     * speed are unchanged — stated in the tool result, never faked.
+     */
+    fun cpuThrottleScript(rate: Double): String = """
+        (function(){
+          var rate=$rate;
+          try{
+            if(!window.__skyMcpCpuOrig){
+              window.__skyMcpCpuOrig={setTimeout:window.setTimeout,
+                setInterval:window.setInterval,
+                requestAnimationFrame:window.requestAnimationFrame};
+            }
+            var orig=window.__skyMcpCpuOrig;
+            window.setTimeout=function(fn,delay){
+              var args=Array.prototype.slice.call(arguments,2);
+              return orig.setTimeout.apply(window,
+                [fn,(delay||0)*rate].concat(args));};
+            window.setInterval=function(fn,delay){
+              var args=Array.prototype.slice.call(arguments,2);
+              return orig.setInterval.apply(window,
+                [fn,Math.max(1,(delay||0)*rate)].concat(args));};
+            if(orig.requestAnimationFrame){
+              window.requestAnimationFrame=function(cb){
+                return orig.setTimeout.call(window,function(){
+                  orig.requestAnimationFrame.call(window,cb);
+                },16*(rate-1));};
+            }
+          }catch(e){}
+          return {cpuRate:rate};
+        })()
+    """.trimIndent()
+
+    fun clearCpuThrottleScript(): String = """
+        (function(){
+          try{
+            if(window.__skyMcpCpuOrig){
+              window.setTimeout=window.__skyMcpCpuOrig.setTimeout;
+              window.setInterval=window.__skyMcpCpuOrig.setInterval;
+              if(window.__skyMcpCpuOrig.requestAnimationFrame)
+                window.requestAnimationFrame=
+                  window.__skyMcpCpuOrig.requestAnimationFrame;
+              delete window.__skyMcpCpuOrig;
+            }
+          }catch(e){}
+          return {cleared:true};
+        })()
+    """.trimIndent()
+
+    /** navigator.onLine override + online/offline event for offline_mode. */
+    fun offlineScript(offline: Boolean): String = """
+        (function(){
+          try{
+            Object.defineProperty(navigator,'onLine',
+              {value:${!offline},configurable:true});
+            window.dispatchEvent(new Event('${if (offline) "offline" else "online"}'));
+          }catch(e){}
+          return {onLine:navigator.onLine};
         })()
     """.trimIndent()
 

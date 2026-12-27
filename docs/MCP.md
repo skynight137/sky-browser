@@ -41,7 +41,7 @@ and token.
 
 ## Tools
 
-81 tools: `list_tabs`, `open_tab`, `close_tab`, `navigate`, `reload`, `back`,
+95 tools: `list_tabs`, `open_tab`, `close_tab`, `navigate`, `reload`, `back`,
 `forward`, `get_page_text`, `get_html`, `screenshot` (PNG, downscaled,
 size-capped), `evaluate_js`, `list_profiles`, `switch_profile`,
 `get_cookies`, `set_cookies`, `activate_tab`, `click`, `type_text`, `scroll`,
@@ -59,13 +59,18 @@ size-capped), `evaluate_js`, `list_profiles`, `switch_profile`,
 `performance_metrics`, `accessibility_tree`, `save_page`, `screenshot_element`,
 `screenshot_full_page`, `record_video`, `har_export`, `websocket_log`,
 `service_worker`, `cache_storage`, `indexeddb`, `permission_state`,
-`device_info`, `print_to_pdf`, `find_elements`, `assert`.
+`device_info`, `print_to_pdf`, `find_elements`, `assert`, `trace`,
+`coverage`, `memory_snapshot`, `cpu_throttle`, `network_throttle`,
+`offline_mode`, `clear_all_data`, `export_profile`, `import_profile`,
+`tab_group`, `reading_list`, `share_page`, `voice_search`, `qr_scan`.
 
 Interaction/config tools (`click`, `type_text`, `upload_file`, `press_key`,
 `hover`, `drag`, `select_option`, `set_checked`, `set_attribute`,
 `translate`, `set_proxy`, `set_user_agent`, `clear_data`,
 `intercept_request`, `emulate_device`, `set_geolocation`, `set_timezone`,
-`get_clipboard`, `set_clipboard`, `dialog_handle`) can mutate
+`get_clipboard`, `set_clipboard`, `dialog_handle`, `cpu_throttle`, `network_throttle`, `offline_mode`,
+`clear_all_data`, `export_profile`, `import_profile`, `tab_group`,
+`reading_list` mutations, `share_page`, `voice_search`, `qr_scan`) can mutate
 pages/profile, so they share the `evaluate_js` opt-in. Storage tools share
 the cookies opt-in (session data). `block_domain` refuses every request to
 the domain/subdomains for the current profile. `translate` sends the page
@@ -140,6 +145,43 @@ matches visible text, implicit/explicit role, and accessible label
 (aria-label/labelledby/associated label/placeholder/alt/title).
 `assert` polls `text`/`visible`/`url` until `timeoutMs` and returns
 `passed` + actual — a failed assertion is a result, not a tool error.
+
+Batch-5 notes (honest limits): `trace` (`start`/`stop`/`status`) exports
+Chrome Trace Event JSON built from Performance entries + the in-memory
+network log — WebView has no CDP tracing, so there are no renderer
+internals. `coverage` is CSS selector-match coverage against the current
+DOM plus a JS script inventory; JS line coverage needs V8/CDP and is
+reported unavailable, never estimated. `memory_snapshot` is a summary
+(page JS heap when `performance.memory` exists, DOM counts, process
+PSS/Java heap, system memory), not a heap dump. `cpu_throttle` slows
+page timers/rAF by the rate factor (re-injected on navigation,
+in-memory); synchronous JS speed is unchanged. `network_throttle`
+enforces per-request latency at request start in
+`shouldInterceptRequest`; passthrough bandwidth cannot be shaped in
+WebView and `downloadKbps`/`uploadKbps` are reported not enforced.
+`offline_mode` fails http(s) requests locally with 503 and sets
+`navigator.onLine=false` (mock intercept still serves; service-worker
+fetches may bypass). Throttle/offline state is in-memory per profile
+and cleared when MCP stops. `clear_all_data` needs `confirm=true` and
+clears only the current profile (history, bookmarks, downloads,
+cookies, site storage, cache, shortcuts, blocked domains, tab groups;
+tabs only with `includeTabs=true`, active tab kept).
+`export_profile`/`import_profile` move settings/bookmarks/history/
+tabs/shortcuts/blocked domains as JSON; cookies, fingerprint seed,
+device-auth lock and proxy credentials are never exported, and import
+always creates a new profile. `tab_group` groups are MCP-managed
+metadata persisted per profile (no native tab-group UI yet; dead tab
+ids pruned). `reading_list` is the bookmarks folder `Reading List`
+(list/add/remove/open; add defaults to the active tab). `share_page`
+opens the system share chooser — the user picks the target.
+`voice_search` opens the system speech recognizer (Sky foreground,
+microphone permission, user speaks) and navigates to the transcript
+search unless `navigate=false`; `status` reports recognizer/permission
+availability honestly. `qr_scan` decodes QR/barcodes locally with
+ZXing from the current tab capture (`page`, background capture stays
+Experimental), a base64 image (`image`), or a system-camera photo
+(`camera`, foreground, user captures); `status` reports camera
+permission. Nothing is uploaded for decoding.
 
 Cookie fidelity: `get_cookies` reads the profile's native CookieManager, so it
 includes HttpOnly `name=value` pairs page JS cannot see. Android does not

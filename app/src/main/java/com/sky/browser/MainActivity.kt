@@ -27,6 +27,81 @@ class MainActivity : ComponentActivity() {
     private val viewModel: BrowserViewModel by viewModels()
     private var notificationPermissionRequested = false
 
+    // MCP voice_search: system speech recognizer UI; transcript (or an
+    // error string) returns through McpRegistry.voiceCallback.
+    private val voiceSearchLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val callback = com.sky.browser.mcp.McpRegistry.voiceCallback
+        com.sky.browser.mcp.McpRegistry.voiceCallback = null
+        val transcript = result.data
+            ?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)
+            ?.firstOrNull()?.trim()
+        if (result.resultCode == RESULT_OK && !transcript.isNullOrBlank()) {
+            callback?.invoke(transcript, null)
+        } else {
+            callback?.invoke(null, "cancelled or no speech recognized")
+        }
+    }
+
+    fun launchVoiceSearch(language: String?, prompt: String?): Boolean {
+        val intent = Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(
+                android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                android.speech.RecognizerIntent.LANGUAGE_MODEL_WEB_SEARCH
+            )
+            if (!language.isNullOrBlank()) {
+                putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE, language)
+            }
+            putExtra(
+                android.speech.RecognizerIntent.EXTRA_PROMPT,
+                prompt?.takeIf { it.isNotBlank() } ?: "Speak to search"
+            )
+            putExtra(android.speech.RecognizerIntent.EXTRA_MAX_RESULTS, 3)
+        }
+        return runCatching { voiceSearchLauncher.launch(intent); true }.getOrDefault(false)
+    }
+
+    // MCP qr_scan camera source: system camera app captures one photo
+    // (full-res via FileProvider cache file); bitmap returns through
+    // McpRegistry.qrCallback for ZXing decode in the tool.
+    private var qrCaptureFile: java.io.File? = null
+
+    private val qrCameraLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val callback = com.sky.browser.mcp.McpRegistry.qrCallback
+        com.sky.browser.mcp.McpRegistry.qrCallback = null
+        val file = qrCaptureFile
+        qrCaptureFile = null
+        val bitmap = if (result.resultCode == RESULT_OK) {
+            file?.takeIf { it.exists() && it.length() > 0 }?.let {
+                android.graphics.BitmapFactory.decodeFile(it.absolutePath)
+            } ?: @Suppress("DEPRECATION")
+            (result.data?.extras?.get("data") as? android.graphics.Bitmap)
+        } else null
+        runCatching { file?.delete() }
+        if (bitmap != null) callback?.invoke(bitmap, null)
+        else callback?.invoke(null, "cancelled or no photo captured")
+    }
+
+    fun launchQrCamera(): Boolean {
+        val dir = java.io.File(cacheDir, "updates").apply { mkdirs() }
+        val file = java.io.File(dir, "sky-qr-capture.jpg")
+        qrCaptureFile = file
+        val uri = androidx.core.content.FileProvider.getUriForFile(
+            this, "$packageName.fileprovider", file
+        )
+        val intent = Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE).apply {
+            putExtra(android.provider.MediaStore.EXTRA_OUTPUT, uri)
+            addFlags(
+                Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+            )
+        }
+        return runCatching { qrCameraLauncher.launch(intent); true }.getOrDefault(false)
+    }
+
     private val notificationPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { _ ->
@@ -94,6 +169,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         com.sky.browser.mcp.McpRegistry.registerViewModel(viewModel)
+        com.sky.browser.mcp.McpRegistry.registerActivity(this)
         com.sky.browser.mcp.McpService.sync(this)
         com.sky.browser.foreground.KeepRunForegroundService.sync(this)
         com.sky.browser.update.UpdateManager.init(this)

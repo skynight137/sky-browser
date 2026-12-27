@@ -1691,6 +1691,27 @@ fun WebViewContainer(
                                         return intercept
                                     }
                                 }
+                                // MCP offline_mode: every http(s) request
+                                // fails locally with 503 (mock intercept
+                                // above still serves, like a cache hit).
+                                if (!isPrivate &&
+                                    (uri.scheme == "http" || uri.scheme == "https") &&
+                                    com.sky.browser.mcp.McpOverrides
+                                        .isOffline(currentEffectiveProfileId)
+                                ) {
+                                    com.sky.browser.mcp.McpPageLog.recordNetwork(
+                                        tabId, request.method ?: "GET", uri.toString(),
+                                        request.isForMainFrame, true,
+                                        request.requestHeaders, 503
+                                    )
+                                    return android.webkit.WebResourceResponse(
+                                        "text/plain", "UTF-8", 503, "Offline",
+                                        mapOf("Cache-Control" to "no-store"),
+                                        java.io.ByteArrayInputStream(
+                                            "Sky MCP offline_mode is on".toByteArray()
+                                        )
+                                    )
+                                }
                                 val domainBlocked = !isPrivate &&
                                     com.sky.browser.privacy.BlockedDomains.isBlocked(
                                         currentEffectiveProfileId, uri.host
@@ -1714,6 +1735,18 @@ fun WebViewContainer(
                                 if (blocked) {
                                     ContentBlocker.recordBlockForTab(tabId)
                                     return ContentBlocker.createEmptyResponse(uri)
+                                }
+                                // MCP network_throttle: latency is
+                                // enforced by delaying request start on
+                                // this background thread (capped in the
+                                // tool). Bandwidth of passthrough
+                                // requests cannot be shaped in WebView.
+                                if (!isPrivate) {
+                                    val latency = com.sky.browser.mcp.McpOverrides
+                                        .networkLatencyMs(currentEffectiveProfileId)
+                                    if (latency > 0) {
+                                        runCatching { Thread.sleep(latency) }
+                                    }
                                 }
                                 return super.shouldInterceptRequest(view, request)
                             }
