@@ -36,7 +36,7 @@ object McpIntercept {
     /**
      * Pattern match against the full URL: no '*' = substring; with '*',
      * each '*' is a wildcard and the literal parts must appear in order
-     * (so "*.example.com/*" and "*api/users*" both work).
+     * (wildcard host/path and "*api/users*" patterns both work).
      */
     fun matches(pattern: String, url: String): Boolean {
         if (pattern.isEmpty()) return false
