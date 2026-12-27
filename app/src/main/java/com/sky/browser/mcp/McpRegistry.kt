@@ -27,6 +27,18 @@ object McpRegistry {
     }
 
     @Volatile private var viewModelRef: WeakReference<BrowserViewModel>? = null
+    @Volatile private var activityRef: WeakReference<android.app.Activity>? = null
+
+    // Pending voice_search / qr_scan activity-result callbacks. One at
+    // a time each; the tool thread blocks on its latch with a timeout.
+    @Volatile var voiceCallback: ((String?, String?) -> Unit)? = null
+    @Volatile var qrCallback: ((android.graphics.Bitmap?, String?) -> Unit)? = null
+
+    fun registerActivity(activity: android.app.Activity) {
+        activityRef = WeakReference(activity)
+    }
+
+    fun activity(): android.app.Activity? = activityRef?.get()
     private val tabs = ConcurrentHashMap<String, TabWebView>()
 
     /**

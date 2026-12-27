@@ -347,6 +347,72 @@ object McpTools {
                     .put("exact", prop("boolean", "Exact match instead of contains."))
                     .put("timeoutMs", prop("integer", "Poll timeout, default 5000, cap 30000."))
                     .put("tabId", tabId), listOf("type")))
+            .put(tool("trace", "Performance trace: action=start|stop|status. Stop exports Chrome Trace Event JSON (performance entries + network log) to a file; WebView has no CDP tracing, no renderer internals.",
+                JSONObject().put("action", prop("string", "'start', 'stop', or 'status' (default)."))
+                    .put("filename", prop("string", "Trace file name (sanitized, .json appended)."))
+                    .put("saveToFile", prop("boolean", "Write trace file, default true."))
+                    .put("inline", prop("boolean", "Also return trace JSON inline."))
+                    .put("tabId", tabId)))
+            .put(tool("coverage", "CSS rule coverage (selector matches current DOM) + JS script inventory. JS line coverage needs V8/CDP, unavailable in WebView; never estimated.",
+                JSONObject().put("tabId", tabId)))
+            .put(tool("memory_snapshot", "Memory summary: page JS heap (if available), DOM counts, process PSS/Java heap, system memory. No CDP heap snapshot in WebView.",
+                JSONObject().put("tabId", tabId)))
+            .put(tool("cpu_throttle", "Slow page timers/rAF by rate 1..20 (JS-level approximation, re-injected on navigation, in-memory). action=status|clear. Requires the evaluate_js opt-in.",
+                JSONObject().put("rate", prop("number", "Throttle factor 1..20."))
+                    .put("action", prop("string", "'status' or 'clear'."))
+                    .put("clear", prop("boolean", "Restore normal timers."))
+                    .put("tabId", tabId)))
+            .put(tool("network_throttle", "Add per-request latency (latencyMs 0..5000 or preset gprs|slow-3g|fast-3g|4g), enforced at request start, in-memory. Passthrough bandwidth cannot be shaped. action=status|clear. Requires the evaluate_js opt-in.",
+                JSONObject().put("latencyMs", prop("integer", "Added latency per request, ms."))
+                    .put("preset", prop("string", "'gprs', 'slow-3g', 'fast-3g', or '4g'."))
+                    .put("downloadKbps", prop("integer", "Accepted but NOT enforced (reported honestly)."))
+                    .put("uploadKbps", prop("integer", "Accepted but NOT enforced (reported honestly)."))
+                    .put("action", prop("string", "'status' or 'clear'."))
+                    .put("clear", prop("boolean", "Remove latency."))
+                    .put("tabId", tabId)))
+            .put(tool("offline_mode", "Offline mode for the tab profile: http(s) requests fail locally with 503, navigator.onLine=false. enabled=true|false, or action=status|on|off. In-memory. Requires the evaluate_js opt-in.",
+                JSONObject().put("enabled", prop("boolean", "Turn offline mode on/off."))
+                    .put("action", prop("string", "'status', 'on', or 'off'."))
+                    .put("tabId", tabId)))
+            .put(tool("clear_all_data", "Permanently clear ALL current-profile data: history, bookmarks, downloads, cookies, site storage, cache, shortcuts, blocked domains, tab groups. confirm=true required. Requires the evaluate_js opt-in.",
+                JSONObject().put("confirm", prop("boolean", "Must be true."))
+                    .put("includeTabs", prop("boolean", "Also close non-active tabs, default false."))))
+            .put(tool("export_profile", "Export current profile (settings, bookmarks, history, tabs, shortcuts, blocked domains) to a JSON file. Cookies, fingerprint seed, lock and proxy credentials are never exported. Requires the evaluate_js opt-in.",
+                JSONObject().put("filename", prop("string", "Export file name (sanitized, .json appended)."))
+                    .put("saveToFile", prop("boolean", "Write file, default true."))
+                    .put("inline", prop("boolean", "Also return export JSON inline (cap 1MB)."))))
+            .put(tool("import_profile", "Import a sky-profile-export JSON (data object/string, or filename in app Downloads) as a NEW profile; current profile untouched. Requires the evaluate_js opt-in.",
+                JSONObject().put("data", prop("object", "Export JSON object (or JSON string)."))
+                    .put("filename", prop("string", "Export file name in app Downloads."))))
+            .put(tool("tab_group", "Tab groups (MCP-managed, persisted per profile): action=list|create|add|remove|rename|delete|activate. Requires the evaluate_js opt-in.",
+                JSONObject().put("action", prop("string", "Group action, default list."))
+                    .put("groupId", prop("string", "Group id from list."))
+                    .put("name", prop("string", "Group name (create, or find by name)."))
+                    .put("newName", prop("string", "New name for rename."))
+                    .put("color", prop("string", "Group color label."))
+                    .put("tabId", prop("string", "One tab id."))
+                    .put("tabIds", prop("array", "Tab ids."))))
+            .put(tool("reading_list", "Reading list (bookmarks folder 'Reading List'): action=list|add|remove|open. Add defaults to the active tab. Mutations require the evaluate_js opt-in.",
+                JSONObject().put("action", prop("string", "Default list."))
+                    .put("url", prop("string", "URL to add/remove/open."))
+                    .put("title", prop("string", "Title for add."))
+                    .put("id", prop("integer", "Reading list item id."))))
+            .put(tool("share_page", "Open the system share chooser for the tab page (or given url/text); the user picks the target. Requires the evaluate_js opt-in.",
+                JSONObject().put("url", prop("string", "URL to share, default tab URL."))
+                    .put("title", prop("string", "Share subject."))
+                    .put("text", prop("string", "Share text, default URL."))
+                    .put("tabId", tabId)))
+            .put(tool("voice_search", "Voice search via the system speech recognizer (foreground, user speaks): action=start|status. Transcript navigates as a search unless navigate=false. Requires the evaluate_js opt-in.",
+                JSONObject().put("action", prop("string", "'start' (default) or 'status'."))
+                    .put("language", prop("string", "Recognizer language tag, e.g. id-ID."))
+                    .put("prompt", prop("string", "Recognizer prompt text."))
+                    .put("navigate", prop("boolean", "Navigate to transcript search, default true."))
+                    .put("timeoutMs", prop("integer", "Wait for speech, default 60000, cap 120000."))))
+            .put(tool("qr_scan", "Decode QR/barcode locally (ZXing): source=page (current tab capture), image (imageBase64), camera (system camera photo, foreground), or status. Requires the evaluate_js opt-in.",
+                JSONObject().put("source", prop("string", "'page' (default), 'image', 'camera', or 'status'."))
+                    .put("imageBase64", prop("string", "Base64 image for source=image."))
+                    .put("timeoutMs", prop("integer", "Camera wait, default 120000, cap 300000."))
+                    .put("tabId", tabId)))
 
     }
 
@@ -493,6 +559,20 @@ object McpTools {
         "print_to_pdf" -> printToPdf(args)
         "find_elements" -> findElements(args)
         "assert" -> assertTool(args)
+        "trace" -> traceTool(args)
+        "coverage" -> coverageTool(args)
+        "memory_snapshot" -> memorySnapshot(args)
+        "cpu_throttle" -> cpuThrottle(args)
+        "network_throttle" -> networkThrottle(args)
+        "offline_mode" -> offlineMode(args)
+        "clear_all_data" -> clearAllData(args)
+        "export_profile" -> exportProfile(args)
+        "import_profile" -> importProfile(args)
+        "tab_group" -> tabGroup(args)
+        "reading_list" -> readingList(args)
+        "share_page" -> sharePage(args)
+        "voice_search" -> voiceSearch(args)
+        "qr_scan" -> qrScan(args)
         else -> throw McpToolException("Unknown tool: $name")
     }
 
@@ -4215,6 +4295,980 @@ object McpTools {
                 )
             }
             Thread.sleep(250)
+        }
+    }
+
+    // ---- Batch 5 tools ----
+    // Gates: trace/coverage/memory = read (resolveTabId scope/private);
+    // throttle/offline/clear_all_data/profile import/export/tab_group/
+    // reading_list mutations/share/voice/qr = evaluate_js opt-in
+    // (config/data mutation or leaving the browser). Honest WebView
+    // limits are stated in results/docs: no CDP tracing/coverage/CPU
+    // throttling, passthrough bandwidth cannot be shaped.
+
+    private fun tabProfileId(tabId: String): String {
+        val vm = viewModel()
+        return vm.currentTabs.value.firstOrNull { it.id == tabId }?.profileId
+            ?: vm.normalTabs.value.firstOrNull { it.id == tabId }?.profileId
+            ?: McpRegistry.tab(tabId)?.profileId
+            ?: throw McpToolException("Tab not found: $tabId")
+    }
+
+    private fun appContext(): android.content.Context =
+        McpRegistry.activity()?.applicationContext
+            ?: McpRegistry.tabIds().firstNotNullOfOrNull {
+                McpRegistry.tab(it)?.webView()?.context?.applicationContext
+            }
+            ?: throw McpToolException("Browser UI is not open; open Sky first.")
+
+    private fun traceTool(args: JSONObject): JSONObject {
+        val action = args.optString("action", "status").lowercase()
+        val tabId = resolveTabId(args)
+        return when (action) {
+            "start" -> {
+                val session = McpBatch5.traceStart(tabId)
+                jsonResult(JSONObject().put("tabId", tabId).put("tracing", true)
+                    .put("startedAtMs", session.startedAtMs)
+                    .put("note", "Stop with action=stop to export Chrome Trace Event JSON."))
+            }
+            "status" -> {
+                val session = McpBatch5.traceSession(tabId)
+                jsonResult(JSONObject().put("tabId", tabId)
+                    .put("tracing", session != null)
+                    .put("startedAtMs", session?.startedAtMs ?: JSONObject.NULL)
+                    .put("elapsedMs", session?.let {
+                        System.currentTimeMillis() - it.startedAtMs
+                    } ?: JSONObject.NULL))
+            }
+            "stop" -> {
+                val session = McpBatch5.traceStop(tabId)
+                    ?: throw McpToolException("No trace running for this tab; action=start first.")
+                val endedAt = System.currentTimeMillis()
+                val page = runCatching {
+                    jsJson(tabId, """
+                        (function(){var out=[];
+                        try{performance.getEntries().slice(-500).forEach(function(e){
+                          out.push({name:(e.name||e.entryType||'').split('?')[0].slice(0,300),
+                            entryType:e.entryType||'',
+                            originEpochMs:Math.round(performance.timeOrigin),
+                            startTimeMs:Math.round(e.startTime||0),
+                            durationMs:Math.round(e.duration||0),
+                            initiatorType:e.initiatorType||'',
+                            transferSize:e.transferSize||0});});}catch(err){}
+                        return {entries:out};})()
+                    """.trimIndent())
+                }.getOrNull()
+                val trace = McpBatch5.buildTraceJson(
+                    session.startedAtMs, endedAt,
+                    page?.optJSONArray("entries") ?: JSONArray(),
+                    McpPageLog.networkEntries(tabId, 200),
+                    // Console entries: reuse JSON form, rebuild minimal list.
+                    emptyList()
+                )
+                val result = JSONObject().put("tabId", tabId).put("tracing", false)
+                    .put("startedAtMs", session.startedAtMs)
+                    .put("endedAtMs", endedAt)
+                    .put("durationMs", endedAt - session.startedAtMs)
+                    .put("eventCount", trace.getJSONArray("traceEvents").length())
+                if (args.optBoolean("saveToFile", true)) {
+                    val webView = awaitWebView(tabId)
+                        ?: throw McpToolException("Tab WebView is not loaded." + backgroundNote())
+                    val filename = McpBatch5.sanitizeFilename(
+                        args.optString("filename"), "sky-trace", ".json"
+                    )
+                    val file = java.io.File(downloadsDir(webView), filename)
+                    file.writeText(trace.toString())
+                    result.put("filename", file.name).put("path", file.absolutePath)
+                        .put("sizeBytes", file.length())
+                }
+                if (args.optBoolean("inline", false)) result.put("trace", trace)
+                result.put("note", "Chrome Trace Event JSON (performance entries + " +
+                    "network log). WebView has no CDP tracing; no renderer internals.")
+                jsonResult(result)
+            }
+            else -> throw McpToolException("action must be start|stop|status")
+        }
+    }
+
+    private fun coverageTool(args: JSONObject): JSONObject {
+        val tabId = resolveTabId(args)
+        val result = jsJson(tabId, """
+            (function(){
+              var sheets=[],totalRules=0,usedRules=0,unused=[],inaccessible=0;
+              function selectorUsed(sel){
+                var clean=sel.replace(/::?[a-zA-Z-]+(\([^)]*\))?/g,'').trim();
+                if(!clean)return true;
+                return clean.split(',').some(function(part){
+                  try{return !!document.querySelector(part.trim());}
+                  catch(e){return true;}
+                });
+              }
+              function walkRules(rules,sheet){
+                for(var i=0;i<rules.length;i++){
+                  var rule=rules[i];
+                  if(rule.cssRules){walkRules(rule.cssRules,sheet);continue;}
+                  if(!rule.selectorText)continue;
+                  totalRules++;sheet.rules++;
+                  if(selectorUsed(rule.selectorText)){usedRules++;sheet.used++;}
+                  else if(unused.length<50)unused.push(rule.selectorText.slice(0,200));
+                }
+              }
+              for(var i=0;i<document.styleSheets.length;i++){
+                var sh=document.styleSheets[i];
+                var sheet={href:(sh.href||'inline').split('?')[0].slice(0,300),
+                  rules:0,used:0};
+                try{walkRules(sh.cssRules,sheet);}
+                catch(e){inaccessible++;sheet.inaccessible=true;}
+                sheets.push(sheet);
+              }
+              var scripts=[],inlineBytes=0;
+              document.querySelectorAll('script').forEach(function(s){
+                if(s.src)scripts.push({src:s.src.split('?')[0].slice(0,300),
+                  inline:false});
+                else{inlineBytes+=(s.textContent||'').length;
+                  scripts.push({src:null,inline:true,
+                    bytes:(s.textContent||'').length});}
+              });
+              var res=performance.getEntriesByType('resource')
+                .filter(function(r){return r.initiatorType==='script'||
+                  r.initiatorType==='css'||r.initiatorType==='link';})
+                .map(function(r){return {name:(r.name||'').split('?')[0].slice(0,300),
+                  initiatorType:r.initiatorType,
+                  transferSize:r.transferSize||0,
+                  decodedBodySize:r.decodedBodySize||0};});
+              return {url:location.href.split('?')[0],
+                css:{styleSheets:sheets,totalRules:totalRules,usedRules:usedRules,
+                  unusedRules:totalRules-usedRules,
+                  usedPercent:totalRules?Math.round(1000*usedRules/totalRules)/10:null,
+                  inaccessibleSheets:inaccessible,unusedSelectorsSample:unused},
+                js:{scripts:scripts.slice(0,100),scriptCount:scripts.length,
+                  inlineBytes:inlineBytes,resources:res.slice(0,100),
+                  coverageAvailable:false},
+                note:'CSS coverage = selector matches current DOM (dynamic/' +
+                  'pseudo states approximated). JS line coverage needs V8/CDP, ' +
+                  'unavailable in WebView; script inventory only, not estimated.'};
+            })()
+        """.trimIndent())
+        return jsonResult(result)
+    }
+
+    private fun memorySnapshot(args: JSONObject): JSONObject {
+        val tabId = resolveTabId(args)
+        val page = jsJson(tabId, """
+            (function(){var mem=null;
+              if(performance.memory)mem={usedJSHeapSize:performance.memory.usedJSHeapSize,
+                totalJSHeapSize:performance.memory.totalJSHeapSize,
+                jsHeapSizeLimit:performance.memory.jsHeapSizeLimit};
+              return {url:location.href.split('?')[0],jsHeap:mem,
+                domNodes:document.getElementsByTagName('*').length,
+                images:document.images.length,
+                scripts:document.scripts.length,
+                styleSheets:document.styleSheets.length};})()
+        """.trimIndent())
+        val context = appContext()
+        val debugInfo = android.os.Debug.MemoryInfo()
+        android.os.Debug.getMemoryInfo(debugInfo)
+        val runtime = Runtime.getRuntime()
+        val activityManager = context.getSystemService(
+            android.content.Context.ACTIVITY_SERVICE
+        ) as? android.app.ActivityManager
+        val systemInfo = android.app.ActivityManager.MemoryInfo()
+        activityManager?.getMemoryInfo(systemInfo)
+        return jsonResult(JSONObject()
+            .put("tabId", tabId).put("page", page)
+            .put("process", JSONObject()
+                .put("totalPssKb", debugInfo.totalPss)
+                .put("dalvikPssKb", debugInfo.dalvikPss)
+                .put("nativePssKb", debugInfo.nativePss)
+                .put("otherPssKb", debugInfo.otherPss)
+                .put("javaHeapUsedBytes", runtime.totalMemory() - runtime.freeMemory())
+                .put("javaHeapMaxBytes", runtime.maxMemory()))
+            .put("system", JSONObject()
+                .put("availableBytes", systemInfo.availMem)
+                .put("totalBytes", systemInfo.totalMem)
+                .put("lowMemory", systemInfo.lowMemory)
+                .put("thresholdBytes", systemInfo.threshold))
+            .put("note", "Summary snapshot only; WebView has no CDP heap " +
+                "snapshot. jsHeap is null when performance.memory is unavailable."))
+    }
+
+    private fun cpuThrottle(args: JSONObject): JSONObject {
+        requireInteractionOptIn("cpu_throttle")
+        val tabId = resolveTabId(args)
+        val profileId = tabProfileId(tabId)
+        val action = args.optString("action").lowercase()
+        if (action == "status") {
+            return jsonResult(JSONObject().put("profileId", profileId)
+                .put("cpuRate", McpOverrides.cpuRate(profileId)))
+        }
+        val clear = action == "clear" || args.optBoolean("clear", false)
+        val rate = if (clear) 1.0 else args.optDouble("rate", 0.0)
+        if (!clear && (rate < 1.0 || rate > 20.0)) {
+            throw McpToolException("rate must be 1..20 (or clear=true)")
+        }
+        McpOverrides.setCpuRate(profileId, if (clear) null else rate)
+        val applied = runCatching {
+            jsJson(tabId, if (clear) McpOverrides.clearCpuThrottleScript()
+                else McpOverrides.cpuThrottleScript(rate))
+        }.getOrNull()
+        return jsonResult(JSONObject().put("profileId", profileId)
+            .put("cpuRate", McpOverrides.cpuRate(profileId))
+            .put("appliedToTab", applied != null)
+            .put("note", "JS timer/rAF throttle approximation, re-injected on " +
+                "navigation, in-memory (cleared on MCP stop). Synchronous JS " +
+                "speed unchanged; WebView has no CDP CPU throttling."))
+    }
+
+    private fun networkThrottle(args: JSONObject): JSONObject {
+        requireInteractionOptIn("network_throttle")
+        val tabId = resolveTabId(args)
+        val profileId = tabProfileId(tabId)
+        val action = args.optString("action").lowercase()
+        if (action == "status") {
+            return jsonResult(JSONObject().put("profileId", profileId)
+                .put("latencyMs", McpOverrides.networkLatencyMs(profileId)))
+        }
+        val clear = action == "clear" || args.optBoolean("clear", false)
+        val presetLatency = when (args.optString("preset").lowercase()) {
+            "slow-3g", "slow3g" -> 400L
+            "fast-3g", "fast3g" -> 150L
+            "4g" -> 50L
+            "gprs" -> 800L
+            "" -> null
+            else -> throw McpToolException("preset must be gprs|slow-3g|fast-3g|4g")
+        }
+        val latency = if (clear) 0L else
+            if (args.has("latencyMs")) args.optLong("latencyMs")
+            else presetLatency ?: throw McpToolException(
+                "latencyMs or preset is required (or clear=true)"
+            )
+        if (latency < 0 || latency > 5_000) {
+            throw McpToolException("latencyMs must be 0..5000")
+        }
+        McpOverrides.setNetworkLatency(profileId, if (clear) null else latency)
+        val result = JSONObject().put("profileId", profileId)
+            .put("latencyMs", McpOverrides.networkLatencyMs(profileId))
+            .put("note", "Latency enforced at request start in " +
+                "shouldInterceptRequest, in-memory (cleared on MCP stop). " +
+                "Passthrough bandwidth cannot be shaped in WebView.")
+        if (args.has("downloadKbps") || args.has("uploadKbps")) {
+            result.put("bandwidthApplied", false)
+                .put("bandwidthNote", "downloadKbps/uploadKbps are not " +
+                    "enforced for passthrough requests; latency only.")
+        }
+        return jsonResult(result)
+    }
+
+    private fun offlineMode(args: JSONObject): JSONObject {
+        requireInteractionOptIn("offline_mode")
+        val tabId = resolveTabId(args)
+        val profileId = tabProfileId(tabId)
+        val action = args.optString("action").lowercase()
+        if (action == "status" || (!args.has("enabled") && action.isBlank())) {
+            return jsonResult(JSONObject().put("profileId", profileId)
+                .put("offline", McpOverrides.isOffline(profileId)))
+        }
+        val enabled = when (action) {
+            "on", "enable" -> true
+            "off", "disable", "clear" -> false
+            else -> args.optBoolean("enabled", false)
+        }
+        McpOverrides.setOffline(profileId, enabled)
+        val applied = runCatching {
+            jsJson(tabId, McpOverrides.offlineScript(enabled))
+        }.getOrNull()
+        return jsonResult(JSONObject().put("profileId", profileId)
+            .put("offline", McpOverrides.isOffline(profileId))
+            .put("navigatorOnLine", applied?.optBoolean("onLine") ?: JSONObject.NULL)
+            .put("note", "http(s) requests fail locally with 503 (mock " +
+                "intercept still serves). In-memory, cleared on MCP stop. " +
+                "Service-worker fetches may bypass shouldInterceptRequest."))
+    }
+
+    private fun clearAllData(args: JSONObject): JSONObject {
+        requireInteractionOptIn("clear_all_data")
+        val profileId = dataProfileId()
+        if (!args.optBoolean("confirm", false)) {
+            throw McpToolException(
+                "confirm=true is required: clear_all_data permanently deletes " +
+                    "current-profile history, bookmarks, downloads, cookies, " +
+                    "site storage, cache, shortcuts, blocked domains and tab groups."
+            )
+        }
+        val vm = viewModel()
+        val repo = vm.repository
+        val counts = runBlocking {
+            val history = repo.getHistory(profileId).first()
+            val bookmarks = repo.getBookmarks(profileId).first()
+            val downloads = repo.getDownloads(profileId).first()
+            val shortcuts = repo.getCustomShortcuts(profileId).first()
+            repo.clearHistoryForProfile(profileId)
+            bookmarks.forEach { repo.deleteBookmark(it) }
+            repo.deleteDownloadsForProfile(profileId)
+            shortcuts.forEach { repo.deleteCustomShortcut(it.id) }
+            repo.clearExceptionsForProfile(profileId)
+            JSONObject()
+                .put("history", history.size)
+                .put("bookmarks", bookmarks.size)
+                .put("downloads", downloads.size)
+                .put("shortcuts", shortcuts.size)
+        }
+        val blocked = com.sky.browser.privacy.BlockedDomains.list(profileId)
+        blocked.forEach {
+            com.sky.browser.privacy.BlockedDomains.setBlocked(profileId, it, false)
+        }
+        counts.put("blockedDomains", blocked.size)
+        val groups = McpBatch5.loadGroups(appContext(), profileId)
+        McpBatch5.saveGroups(appContext(), profileId, emptyList())
+        counts.put("tabGroups", groups.size)
+        // Cookies + site storage + cache for the profile jar.
+        val cookieLatch = CountDownLatch(1)
+        onMain {
+            runCatching {
+                WebViewProfileManager.cookieManagerFor(profileId)
+                    .removeAllCookies { cookieLatch.countDown() }
+            }.onFailure { cookieLatch.countDown() }
+            runCatching { android.webkit.WebStorage.getInstance().deleteAllData() }
+            McpRegistry.tabsForProfile(profileId).forEach { tab ->
+                runCatching { tab.webView()?.clearCache(true) }
+            }
+        }
+        cookieLatch.await(5, TimeUnit.SECONDS)
+        onMain {
+            runCatching { WebViewProfileManager.cookieManagerFor(profileId).flush() }
+        }
+        var tabsClosed = 0
+        if (args.optBoolean("includeTabs", false)) {
+            val tabs = vm.normalTabs.value.filter { it.profileId == profileId }
+            val activeId = vm.activeTabId.value
+            tabs.filter { it.id != activeId }.forEach { tab ->
+                onMain { vm.closeTab(tab.id) }
+                tabsClosed++
+            }
+        }
+        counts.put("tabsClosed", tabsClosed)
+        return jsonResult(JSONObject().put("profileId", profileId)
+            .put("cleared", counts)
+            .put("note", "Current profile only. Cookies/site storage use the " +
+                "profile jar (shared jar on old WebView versions). Tabs kept " +
+                "unless includeTabs=true (active tab always kept)."))
+    }
+
+    private fun profileExportJson(profileId: String): JSONObject {
+        val vm = viewModel()
+        val profile = vm.profiles.value.firstOrNull { it.id == profileId }
+            ?: throw McpToolException("Profile not found: $profileId")
+        val repo = vm.repository
+        val bookmarks = runBlocking { repo.getBookmarks(profileId).first() }
+        val history = runBlocking { repo.getHistory(profileId).first() }
+        val tabs = vm.normalTabs.value.filter { it.profileId == profileId }
+        val shortcuts = runBlocking { repo.getCustomShortcuts(profileId).first() }
+        return JSONObject()
+            .put("format", "sky-profile-export")
+            .put("version", 1)
+            .put("exportedAtMs", System.currentTimeMillis())
+            .put("profile", JSONObject()
+                .put("displayName", profile.displayName)
+                .put("iconName", profile.iconName)
+                .put("colorHex", profile.colorHex)
+                .put("fingerprintPreset", profile.fingerprintPreset)
+                .put("customUserAgent", profile.customUserAgent)
+                .put("adBlockEnabled", profile.adBlockEnabled)
+                .put("blockThirdPartyCookies", profile.blockThirdPartyCookies)
+                .put("backgroundPlayEnabled", profile.backgroundPlayEnabled)
+                .put("webRtcProtectionEnabled", profile.webRtcProtectionEnabled)
+                .put("proxyUrl", McpBatch5.redactProxyUrl(profile.proxyUrl)
+                    ?: JSONObject.NULL))
+            .put("bookmarks", JSONArray().also { arr ->
+                bookmarks.take(1000).forEach { b ->
+                    arr.put(JSONObject().put("title", b.title).put("url", b.url)
+                        .put("folderName", b.folderName).put("createdAt", b.createdAt))
+                }
+            })
+            .put("history", JSONArray().also { arr ->
+                history.take(1000).forEach { h ->
+                    arr.put(JSONObject().put("title", h.title).put("url", h.url)
+                        .put("visitedAt", h.visitedAt))
+                }
+            })
+            .put("tabs", JSONArray().also { arr ->
+                tabs.take(200).forEach { t ->
+                    arr.put(JSONObject().put("title", t.title).put("url", t.url)
+                        .put("isDesktopMode", t.isDesktopMode))
+                }
+            })
+            .put("shortcuts", JSONArray().also { arr ->
+                shortcuts.take(200).forEach { s ->
+                    arr.put(JSONObject().put("title", s.title).put("url", s.url))
+                }
+            })
+            .put("blockedDomains", JSONArray(
+                com.sky.browser.privacy.BlockedDomains.list(profileId).sorted()
+            ))
+            .put("cookiesIncluded", false)
+            .put("note", "Cookies, fingerprint seed, device-auth lock and " +
+                "proxy credentials are never exported.")
+    }
+
+    private fun exportProfile(args: JSONObject): JSONObject {
+        requireInteractionOptIn("export_profile")
+        val profileId = dataProfileId()
+        val export = profileExportJson(profileId)
+        val result = JSONObject().put("profileId", profileId)
+            .put("bookmarks", export.getJSONArray("bookmarks").length())
+            .put("history", export.getJSONArray("history").length())
+            .put("tabs", export.getJSONArray("tabs").length())
+            .put("shortcuts", export.getJSONArray("shortcuts").length())
+            .put("cookiesIncluded", false)
+        if (args.optBoolean("saveToFile", true)) {
+            val tabId = resolveTabId(JSONObject())
+            val webView = awaitWebView(tabId)
+                ?: throw McpToolException("Tab WebView is not loaded." + backgroundNote())
+            val filename = McpBatch5.sanitizeFilename(
+                args.optString("filename"), "sky-profile-export", ".json"
+            )
+            val file = java.io.File(downloadsDir(webView), filename)
+            file.writeText(export.toString(2))
+            result.put("filename", file.name).put("path", file.absolutePath)
+                .put("sizeBytes", file.length())
+        }
+        if (args.optBoolean("inline", false)) {
+            if (export.toString().length > 1_000_000) {
+                throw McpToolException("Export too large for inline; use saveToFile.")
+            }
+            result.put("export", export)
+        }
+        return jsonResult(result)
+    }
+
+    private fun importProfile(args: JSONObject): JSONObject {
+        requireInteractionOptIn("import_profile")
+        dataProfileId() // scope/lock/private gate; import creates a NEW profile
+        val raw: JSONObject = when {
+            args.optJSONObject("data") != null -> args.getJSONObject("data")
+            args.optString("data").isNotBlank() -> runCatching {
+                JSONObject(args.optString("data"))
+            }.getOrElse { throw McpToolException("data is not valid JSON") }
+            args.optString("filename").isNotBlank() -> {
+                val tabId = resolveTabId(JSONObject())
+                val webView = awaitWebView(tabId)
+                    ?: throw McpToolException("Tab WebView is not loaded." + backgroundNote())
+                val name = McpBatch5.sanitizeFilename(
+                    args.optString("filename"), "sky-profile-export", ".json"
+                )
+                val file = java.io.File(downloadsDir(webView), name)
+                if (!file.exists()) throw McpToolException("Import file not found: $name")
+                if (file.length() > 5_000_000) {
+                    throw McpToolException("Import file too large (cap 5MB).")
+                }
+                runCatching { JSONObject(file.readText()) }
+                    .getOrElse { throw McpToolException("Import file is not valid JSON") }
+            }
+            else -> throw McpToolException("data (object/JSON string) or filename is required")
+        }
+        if (raw.optString("format") != "sky-profile-export") {
+            throw McpToolException("Not a sky-profile-export file (format field mismatch).")
+        }
+        val p = raw.optJSONObject("profile") ?: JSONObject()
+        val vm = viewModel()
+        val repo = vm.repository
+        fun httpUrl(url: String): Boolean =
+            url.startsWith("https://") || url.startsWith("http://")
+        val created = runBlocking {
+            repo.createProfile(
+                displayName = p.optString("displayName", "Imported").take(80)
+                    .ifBlank { "Imported" },
+                iconName = p.optString("iconName", "person"),
+                colorHex = p.optString("colorHex", "#3B82F6"),
+                fingerprintPreset = p.optString("fingerprintPreset", "DEFAULT"),
+                customUserAgent = p.optString("customUserAgent"),
+                adBlockEnabled = p.optBoolean("adBlockEnabled", true),
+                blockThirdPartyCookies = p.optBoolean("blockThirdPartyCookies", true),
+                backgroundPlayEnabled = p.optBoolean("backgroundPlayEnabled", true),
+                webRtcProtectionEnabled = p.optBoolean("webRtcProtectionEnabled", true),
+                proxyUrl = p.optString("proxyUrl"),
+                requireDeviceAuth = false
+            )
+        }
+        var bookmarksAdded = 0
+        var historyAdded = 0
+        var tabsAdded = 0
+        var shortcutsAdded = 0
+        var skipped = 0
+        runBlocking {
+            val bookmarkArr = raw.optJSONArray("bookmarks") ?: JSONArray()
+            val toImport = mutableListOf<com.sky.browser.data.model.Bookmark>()
+            for (i in 0 until minOf(bookmarkArr.length(), 1000)) {
+                val b = bookmarkArr.optJSONObject(i) ?: continue
+                val url = b.optString("url")
+                if (!httpUrl(url)) { skipped++; continue }
+                toImport += com.sky.browser.data.model.Bookmark(
+                    profileId = created.id,
+                    folderName = b.optString("folderName", "Mobile Bookmarks")
+                        .ifBlank { "Mobile Bookmarks" },
+                    title = b.optString("title", url).ifBlank { url },
+                    url = url
+                )
+            }
+            bookmarksAdded = repo.importBookmarks(toImport)
+            val historyArr = raw.optJSONArray("history") ?: JSONArray()
+            for (i in 0 until minOf(historyArr.length(), 1000)) {
+                val h = historyArr.optJSONObject(i) ?: continue
+                val url = h.optString("url")
+                if (!httpUrl(url)) { skipped++; continue }
+                repo.recordHistory(created.id, h.optString("title", url), url, false)
+                historyAdded++
+            }
+            val tabArr = raw.optJSONArray("tabs") ?: JSONArray()
+            for (i in 0 until minOf(tabArr.length(), 200)) {
+                val t = tabArr.optJSONObject(i) ?: continue
+                val url = t.optString("url")
+                if (url.isNotBlank() && !httpUrl(url)) { skipped++; continue }
+                repo.saveTab(com.sky.browser.data.model.BrowserTab(
+                    id = java.util.UUID.randomUUID().toString(),
+                    profileId = created.id,
+                    url = url,
+                    title = t.optString("title", "New Tab").ifBlank { "New Tab" },
+                    isDesktopMode = t.optBoolean("isDesktopMode", false)
+                ))
+                tabsAdded++
+            }
+            val shortcutArr = raw.optJSONArray("shortcuts") ?: JSONArray()
+            for (i in 0 until minOf(shortcutArr.length(), 200)) {
+                val s = shortcutArr.optJSONObject(i) ?: continue
+                val url = s.optString("url")
+                if (!httpUrl(url)) { skipped++; continue }
+                repo.saveCustomShortcut(created.id, s.optString("title", url), url)
+                shortcutsAdded++
+            }
+        }
+        val blockedArr = raw.optJSONArray("blockedDomains") ?: JSONArray()
+        var blockedAdded = 0
+        for (i in 0 until minOf(blockedArr.length(), 200)) {
+            val domain = com.sky.browser.privacy.BlockedDomains
+                .normalize(blockedArr.optString(i)) ?: continue
+            com.sky.browser.privacy.BlockedDomains.setBlocked(created.id, domain, true)
+            blockedAdded++
+        }
+        return jsonResult(JSONObject()
+            .put("profileId", created.id)
+            .put("displayName", created.displayName)
+            .put("bookmarksAdded", bookmarksAdded)
+            .put("historyAdded", historyAdded)
+            .put("tabsAdded", tabsAdded)
+            .put("shortcutsAdded", shortcutsAdded)
+            .put("blockedDomainsAdded", blockedAdded)
+            .put("skipped", skipped)
+            .put("note", "Imported as a NEW profile; current profile untouched. " +
+                "Cookies/lock/proxy credentials are not imported."))
+    }
+
+    private fun tabGroup(args: JSONObject): JSONObject {
+        requireInteractionOptIn("tab_group")
+        val profileId = dataProfileId()
+        val vm = viewModel()
+        val context = appContext()
+        val liveTabs = vm.normalTabs.value.filter { it.profileId == profileId }
+        val liveIds = liveTabs.map { it.id }.toSet()
+        var groups = McpBatch5.pruneGroups(
+            McpBatch5.loadGroups(context, profileId), liveIds
+        )
+        val action = args.optString("action", "list").lowercase()
+        fun groupsJson(): JSONArray = JSONArray().also { arr ->
+            groups.forEach { g ->
+                arr.put(g.toJson().put("tabs", JSONArray().also { tabs ->
+                    g.tabIds.forEach { id ->
+                        liveTabs.firstOrNull { it.id == id }?.let { tab ->
+                            tabs.put(JSONObject().put("tabId", tab.id)
+                                .put("title", tab.title)
+                                .put("domain", McpLog.domainOf(tab.url)
+                                    ?: JSONObject.NULL))
+                        }
+                    }
+                }))
+            }
+        }
+        fun findGroup(): McpBatch5.TabGroup {
+            val id = args.optString("groupId").ifBlank { args.optString("id") }
+            val name = args.optString("name")
+            return groups.firstOrNull { it.id == id }
+                ?: groups.firstOrNull { name.isNotBlank() && it.name == name }
+                ?: throw McpToolException("Tab group not found (groupId or name).")
+        }
+        fun requestedTabIds(): List<String> {
+            val ids = mutableListOf<String>()
+            args.optJSONArray("tabIds")?.let { arr ->
+                for (i in 0 until arr.length()) ids += arr.optString(i)
+            }
+            args.optString("tabId").takeIf { it.isNotBlank() }?.let { ids += it }
+            val valid = ids.filter { it in liveIds }.distinct()
+            if (valid.size != ids.distinct().size) {
+                throw McpToolException("tabIds must be open tabs in the current profile.")
+            }
+            return valid
+        }
+        when (action) {
+            "list" -> Unit
+            "create" -> {
+                if (groups.size >= McpBatch5.MAX_GROUPS_PER_PROFILE) {
+                    throw McpToolException("At most ${McpBatch5.MAX_GROUPS_PER_PROFILE} groups per profile.")
+                }
+                val group = McpBatch5.newGroup(
+                    args.optString("name", "Group"),
+                    args.optString("color", "blue"),
+                    requestedTabIds()
+                )
+                groups = groups + group
+            }
+            "add" -> {
+                val group = findGroup()
+                val add = requestedTabIds()
+                if (add.isEmpty()) throw McpToolException("tabId/tabIds is required")
+                groups = groups.map {
+                    if (it.id == group.id) it.copy(tabIds = (it.tabIds + add).distinct())
+                    else it.copy(tabIds = it.tabIds - add.toSet())
+                }
+            }
+            "remove" -> {
+                val group = findGroup()
+                val remove = requestedTabIds().toSet()
+                if (remove.isEmpty()) throw McpToolException("tabId/tabIds is required")
+                groups = groups.map {
+                    if (it.id == group.id) it.copy(tabIds = it.tabIds - remove) else it
+                }
+            }
+            "rename" -> {
+                val group = findGroup()
+                val newName = args.optString("newName")
+                    .ifBlank { args.optString("renameTo") }
+                if (newName.isBlank()) throw McpToolException("newName is required")
+                groups = groups.map {
+                    if (it.id == group.id) it.copy(name = newName.take(80)) else it
+                }
+            }
+            "delete" -> {
+                val group = findGroup()
+                groups = groups.filterNot { it.id == group.id }
+            }
+            "activate" -> {
+                val group = findGroup()
+                val first = group.tabIds.firstOrNull()
+                    ?: throw McpToolException("Tab group is empty.")
+                onMain { vm.selectTab(first, autoDismiss = false) }
+                McpBatch5.saveGroups(context, profileId, groups)
+                return jsonResult(JSONObject().put("profileId", profileId)
+                    .put("action", action).put("activeTabId", first)
+                    .put("groups", groupsJson()))
+            }
+            else -> throw McpToolException(
+                "action must be list|create|add|remove|rename|delete|activate"
+            )
+        }
+        McpBatch5.saveGroups(context, profileId, groups)
+        return jsonResult(JSONObject().put("profileId", profileId)
+            .put("action", action).put("groups", groupsJson())
+            .put("note", "Groups are MCP-managed metadata persisted per " +
+                "profile (no native tab-group UI yet); dead tab ids pruned."))
+    }
+
+    private fun readingList(args: JSONObject): JSONObject {
+        val profileId = dataProfileId()
+        val vm = viewModel()
+        val repo = vm.repository
+        val action = args.optString("action", "list").lowercase()
+        fun items() = runBlocking {
+            repo.getBookmarks(profileId).first()
+                .filter { it.folderName == "Reading List" }
+        }
+        return when (action) {
+            "list" -> {
+                val list = items()
+                jsonResult(JSONObject().put("profileId", profileId)
+                    .put("matched", list.size)
+                    .put("items", JSONArray().also { arr ->
+                        list.take(200).forEach { b ->
+                            arr.put(JSONObject().put("id", b.id)
+                                .put("title", b.title).put("url", b.url)
+                                .put("createdAt", b.createdAt))
+                        }
+                    }))
+            }
+            "add" -> {
+                requireInteractionOptIn("reading_list")
+                val tab = vm.currentTabs.value
+                    .firstOrNull { it.id == vm.activeTabId.value }
+                val url = args.optString("url").ifBlank { tab?.url ?: "" }
+                if (url.isBlank()) throw McpToolException("url is required (no active tab URL)")
+                requireCookieUrl(url)
+                val title = args.optString("title")
+                    .ifBlank { tab?.takeIf { it.url == url }?.title ?: url }
+                val bookmark = runBlocking {
+                    repo.addBookmark(profileId, title, url, "Reading List")
+                    val existing = repo.getBookmarks(profileId).first()
+                        .firstOrNull { it.url == url }
+                    // addBookmark dedupes across folders; move an existing
+                    // bookmark into Reading List instead of duplicating.
+                    if (existing != null && existing.folderName != "Reading List") {
+                        repo.updateBookmark(existing.copy(folderName = "Reading List"))
+                        repo.getBookmarks(profileId).first()
+                            .firstOrNull { it.id == existing.id }
+                    } else existing
+                } ?: throw McpToolException("Reading list item was not persisted.")
+                jsonResult(JSONObject().put("added", true).put("id", bookmark.id)
+                    .put("profileId", profileId).put("url", bookmark.url)
+                    .put("title", bookmark.title).put("folderName", bookmark.folderName))
+            }
+            "remove" -> {
+                requireInteractionOptIn("reading_list")
+                val id = args.optLong("id", -1)
+                val url = args.optString("url")
+                val item = items().firstOrNull {
+                    (id > 0 && it.id == id) || (url.isNotBlank() && it.url == url)
+                } ?: throw McpToolException("Reading list item not found (id or url).")
+                runBlocking { repo.deleteBookmark(item) }
+                jsonResult(JSONObject().put("removed", true).put("id", item.id))
+            }
+            "open" -> {
+                requireInteractionOptIn("reading_list")
+                val id = args.optLong("id", -1)
+                val url = args.optString("url")
+                val item = items().firstOrNull {
+                    (id > 0 && it.id == id) || (url.isNotBlank() && it.url == url)
+                } ?: throw McpToolException("Reading list item not found (id or url).")
+                val opened = openTab(JSONObject().put("url", item.url))
+                val text = opened.getJSONArray("content").getJSONObject(0).getString("text")
+                jsonResult(JSONObject(text).put("readingListId", item.id))
+            }
+            else -> throw McpToolException("action must be list|add|remove|open")
+        }
+    }
+
+    private fun sharePage(args: JSONObject): JSONObject {
+        requireInteractionOptIn("share_page")
+        val tabId = resolveTabId(args)
+        val vm = viewModel()
+        val tab = vm.currentTabs.value.firstOrNull { it.id == tabId }
+        val url = args.optString("url").ifBlank { tab?.url ?: "" }
+        if (url.isBlank() || url == "about:blank") {
+            throw McpToolException("url is required (tab has no shareable URL)")
+        }
+        requireCookieUrl(url)
+        val title = args.optString("title").ifBlank { tab?.title ?: "" }
+        val text = args.optString("text").ifBlank { url }
+        val context = appContext()
+        onMain {
+            val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                if (title.isNotBlank()) {
+                    putExtra(android.content.Intent.EXTRA_SUBJECT, title)
+                }
+                putExtra(android.content.Intent.EXTRA_TEXT, text)
+            }
+            val chooser = android.content.Intent.createChooser(intent, "Share page")
+                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(chooser)
+        }
+        return jsonResult(JSONObject().put("chooserOpened", true)
+            .put("domain", McpLog.domainOf(url))
+            .put("browserForeground", McpRegistry.activityResumed)
+            .put("note", "System share chooser opened; the user picks the " +
+                "target app. Background activity launch may be deferred by Android."))
+    }
+
+    private fun voiceSearch(args: JSONObject): JSONObject {
+        requireInteractionOptIn("voice_search")
+        val action = args.optString("action", "start").lowercase()
+        val context = appContext()
+        val available = android.speech.SpeechRecognizer
+            .isRecognitionAvailable(context)
+        val micGranted = androidx.core.content.ContextCompat.checkSelfPermission(
+            context, android.Manifest.permission.RECORD_AUDIO
+        ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        if (action == "status") {
+            return jsonResult(JSONObject()
+                .put("recognitionAvailable", available)
+                .put("microphoneGranted", micGranted)
+                .put("browserForeground", McpRegistry.activityResumed)
+                .put("note", "start opens the system speech recognizer; " +
+                    "Sky must be foreground and the user speaks."))
+        }
+        if (action != "start") throw McpToolException("action must be start|status")
+        if (!available) {
+            throw McpToolException(
+                "Speech recognition is not available on this device " +
+                    "(no recognition service)."
+            )
+        }
+        if (!McpRegistry.activityResumed) {
+            throw McpToolException(
+                "voice_search needs Sky in the foreground for the system " +
+                    "recognizer UI; bring it to the foreground and retry."
+            )
+        }
+        val activity = McpRegistry.activity() as? com.sky.browser.MainActivity
+            ?: throw McpToolException("Browser UI is not open; open Sky first.")
+        if (McpRegistry.voiceCallback != null) {
+            throw McpToolException("A voice_search is already in progress.")
+        }
+        // Mic permission first (system dialog), then recognizer UI.
+        val permissionLatch = CountDownLatch(1)
+        var granted = micGranted
+        onMain {
+            activity.requestWebPermissions(
+                listOf(android.Manifest.permission.RECORD_AUDIO)
+            ) { result ->
+                granted = result.isNotEmpty()
+                permissionLatch.countDown()
+            }
+        }
+        if (!permissionLatch.await(30, TimeUnit.SECONDS) || !granted) {
+            throw McpToolException("Microphone permission was not granted.")
+        }
+        val latch = CountDownLatch(1)
+        var transcript: String? = null
+        var error: String? = null
+        McpRegistry.voiceCallback = { text, err ->
+            transcript = text; error = err; latch.countDown()
+        }
+        val launched = onMain {
+            activity.launchVoiceSearch(
+                args.optString("language").ifBlank { null },
+                args.optString("prompt").ifBlank { null }
+            )
+        }
+        if (!launched) {
+            McpRegistry.voiceCallback = null
+            throw McpToolException("Could not launch the system speech recognizer.")
+        }
+        val timeoutMs = args.optLong("timeoutMs", 60_000).coerceIn(5_000, 120_000)
+        if (!latch.await(timeoutMs, TimeUnit.MILLISECONDS)) {
+            McpRegistry.voiceCallback = null
+            throw McpToolException("voice_search timed out waiting for speech.")
+        }
+        val query = transcript?.trim().orEmpty()
+        if (query.isBlank()) {
+            throw McpToolException("Voice search failed: ${error ?: "no transcript"}")
+        }
+        val result = JSONObject().put("transcript", query)
+        if (args.optBoolean("navigate", true)) {
+            val nav = navigate(JSONObject().put("url", query))
+            val text = nav.getJSONArray("content").getJSONObject(0).getString("text")
+            result.put("navigation", JSONObject(text))
+        }
+        return jsonResult(result)
+    }
+
+    private fun qrScan(args: JSONObject): JSONObject {
+        requireInteractionOptIn("qr_scan")
+        val source = args.optString("source", "page").lowercase()
+        val context = appContext()
+        fun decoded(bitmap: Bitmap, origin: String): JSONObject {
+            val result = McpBatch5.decodeQr(bitmap)
+            return JSONObject().put("found", result != null)
+                .put("source", origin)
+                .put("text", result?.text ?: JSONObject.NULL)
+                .put("format", result?.format ?: JSONObject.NULL)
+                .put("note", if (result == null) {
+                    "No QR/barcode found in the image."
+                } else {
+                    "Decoded locally with ZXing; nothing uploaded."
+                })
+        }
+        return when (source) {
+            "status" -> jsonResult(JSONObject()
+                .put("cameraGranted", androidx.core.content.ContextCompat
+                    .checkSelfPermission(context, android.Manifest.permission.CAMERA) ==
+                    android.content.pm.PackageManager.PERMISSION_GRANTED)
+                .put("browserForeground", McpRegistry.activityResumed)
+                .put("sources", JSONArray(listOf("page", "image", "camera", "status")))
+                .put("note", "page = decode from current tab capture; " +
+                    "image = imageBase64; camera = system camera photo " +
+                    "(foreground, user captures)."))
+            "image" -> {
+                val b64 = args.optString("imageBase64")
+                    .ifBlank { args.optString("data") }
+                if (b64.isBlank()) throw McpToolException("imageBase64 is required")
+                if (b64.length > 8_000_000) {
+                    throw McpToolException("imageBase64 too large (cap ~6MB image).")
+                }
+                val bytes = runCatching {
+                    Base64.decode(b64.substringAfter("base64,", b64), Base64.DEFAULT)
+                }.getOrElse { throw McpToolException("imageBase64 is not valid base64") }
+                val bitmap = android.graphics.BitmapFactory
+                    .decodeByteArray(bytes, 0, bytes.size)
+                    ?: throw McpToolException("imageBase64 is not a decodable image")
+                jsonResult(decoded(bitmap, "image"))
+            }
+            "page" -> {
+                val tabId = resolveTabId(args)
+                val bitmap = captureBitmap(tabId, maxWidth = 1440)
+                try {
+                    jsonResult(decoded(bitmap, "page")
+                        .put("browserForeground", McpRegistry.activityResumed)
+                        .put("blank", isBlank(bitmap)))
+                } finally {
+                    bitmap.recycle()
+                }
+            }
+            "camera" -> {
+                if (!McpRegistry.activityResumed) {
+                    throw McpToolException(
+                        "qr_scan camera needs Sky in the foreground; " +
+                            "bring it to the foreground and retry."
+                    )
+                }
+                val activity = McpRegistry.activity() as? com.sky.browser.MainActivity
+                    ?: throw McpToolException("Browser UI is not open; open Sky first.")
+                if (McpRegistry.qrCallback != null) {
+                    throw McpToolException("A qr_scan camera capture is already in progress.")
+                }
+                val permissionLatch = CountDownLatch(1)
+                var granted = androidx.core.content.ContextCompat.checkSelfPermission(
+                    context, android.Manifest.permission.CAMERA
+                ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                onMain {
+                    activity.requestWebPermissions(
+                        listOf(android.Manifest.permission.CAMERA)
+                    ) { result ->
+                        granted = result.isNotEmpty()
+                        permissionLatch.countDown()
+                    }
+                }
+                if (!permissionLatch.await(30, TimeUnit.SECONDS) || !granted) {
+                    throw McpToolException("Camera permission was not granted.")
+                }
+                val latch = CountDownLatch(1)
+                var bitmap: Bitmap? = null
+                var error: String? = null
+                McpRegistry.qrCallback = { bmp, err ->
+                    bitmap = bmp; error = err; latch.countDown()
+                }
+                val launched = onMain { activity.launchQrCamera() }
+                if (!launched) {
+                    McpRegistry.qrCallback = null
+                    throw McpToolException("Could not launch the system camera.")
+                }
+                val timeoutMs = args.optLong("timeoutMs", 120_000)
+                    .coerceIn(5_000, 300_000)
+                if (!latch.await(timeoutMs, TimeUnit.MILLISECONDS)) {
+                    McpRegistry.qrCallback = null
+                    throw McpToolException("qr_scan camera timed out waiting for a photo.")
+                }
+                val captured = bitmap
+                    ?: throw McpToolException("QR camera failed: ${error ?: "no photo"}")
+                // Downscale huge photos for decode speed/memory.
+                val scaled = if (maxOf(captured.width, captured.height) > 2048) {
+                    val scale = 2048f / maxOf(captured.width, captured.height)
+                    Bitmap.createScaledBitmap(
+                        captured,
+                        (captured.width * scale).toInt().coerceAtLeast(1),
+                        (captured.height * scale).toInt().coerceAtLeast(1),
+                        true
+                    )
+                } else captured
+                jsonResult(decoded(scaled, "camera"))
+            }
+            else -> throw McpToolException("source must be page|image|camera|status")
         }
     }
 
