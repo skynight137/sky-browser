@@ -41,7 +41,7 @@ and token.
 
 ## Tools
 
-68 tools: `list_tabs`, `open_tab`, `close_tab`, `navigate`, `reload`, `back`,
+81 tools: `list_tabs`, `open_tab`, `close_tab`, `navigate`, `reload`, `back`,
 `forward`, `get_page_text`, `get_html`, `screenshot` (PNG, downscaled,
 size-capped), `evaluate_js`, `list_profiles`, `switch_profile`,
 `get_cookies`, `set_cookies`, `activate_tab`, `click`, `type_text`, `scroll`,
@@ -56,7 +56,10 @@ size-capped), `evaluate_js`, `list_profiles`, `switch_profile`,
 `wait_for_navigation`, `wait_for_network_idle`, `intercept_request`,
 `emulate_device`, `set_geolocation`, `set_timezone`, `get_clipboard`,
 `set_clipboard`, `dialog_handle`, `frame_query`, `shadow_dom_query`,
-`performance_metrics`, `accessibility_tree`, `save_page`.
+`performance_metrics`, `accessibility_tree`, `save_page`, `screenshot_element`,
+`screenshot_full_page`, `record_video`, `har_export`, `websocket_log`,
+`service_worker`, `cache_storage`, `indexeddb`, `permission_state`,
+`device_info`, `print_to_pdf`, `find_elements`, `assert`.
 
 Interaction/config tools (`click`, `type_text`, `upload_file`, `press_key`,
 `hover`, `drag`, `select_option`, `set_checked`, `set_attribute`,
@@ -99,6 +102,41 @@ tree. `save_page` writes a single-file WebView web archive (`.mhtml`,
 MHTML-ish) to the app-specific Downloads dir and returns path/size.
 `wait_for_network_idle` uses the in-memory network log (recorded only
 while MCP is enabled).
+
+Batch-4 notes (honest limits): `screenshot_element` crops the viewport
+capture after `scrollIntoView` (`clipped=true` when the element extends
+past the viewport); `screenshot_full_page` uses `capturePicture` when it
+records more than the viewport, else scroll-stitch (sticky/fixed elements
+repeat per frame), capped at 10000px tall with a `truncated` flag. Both
+report `blank` + `browserForeground` — background capture is Experimental,
+same as `screenshot`. `record_video` captures viewport frames (durationMs
+cap 10000, fps cap 10) and encodes H.264 MP4 (no audio) to the app
+Downloads dir; if the encoder is unavailable it writes a JPEG frame
+sequence instead and says so in `format`. `har_export` builds HAR 1.2 from
+the in-memory network log (inline, or `saveToFile=true` for a `.har`
+file): query strings stripped, credential headers (Authorization/Cookie/
+etc.) dropped at record time, and passthrough response status/timings are
+unknown (0/-1) because WebView's `shouldInterceptRequest` never sees the
+response — blocked/mocked requests carry their real status, and
+duration/sizes are filled only when a PerformanceResourceTiming entry
+matches by query-stripped URL. `websocket_log` wraps `window.WebSocket`
+(hook installed on navigation while MCP is enabled and by the tool for
+the current page; sockets created before installation need a reload),
+payload previews capped at 200 chars, binary frames size-only; it shares
+the cookies opt-in because payloads are session data, as do
+`cache_storage` and `indexeddb` (list/keys/records; delete/delete_db also
+need the evaluate_js opt-in). `service_worker` reports registrations and
+can `update`/`unregister` (evaluate_js opt-in). `permission_state` merges
+`navigator.permissions` states with Sky's Android runtime grants.
+`device_info` merges Android battery/connection APIs with navigator/screen
+info and exposes no serial/IMEI/Android ID. `print_to_pdf` renders a PDF
+file via the WebView print adapter (A4/Letter, landscape flag) — not the
+print dialog (`pdf_print` remains the dialog); the file is verified
+(`%PDF` header, non-empty) before success is reported. `find_elements`
+matches visible text, implicit/explicit role, and accessible label
+(aria-label/labelledby/associated label/placeholder/alt/title).
+`assert` polls `text`/`visible`/`url` until `timeoutMs` and returns
+`passed` + actual — a failed assertion is a result, not a tool error.
 
 Cookie fidelity: `get_cookies` reads the profile's native CookieManager, so it
 includes HttpOnly `name=value` pairs page JS cannot see. Android does not

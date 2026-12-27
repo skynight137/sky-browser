@@ -36,7 +36,11 @@ class McpUnitTest {
                 "set_geolocation", "set_timezone", "get_clipboard",
                 "set_clipboard", "dialog_handle", "frame_query",
                 "shadow_dom_query", "performance_metrics",
-                "accessibility_tree", "save_page"
+                "accessibility_tree", "save_page",
+                "screenshot_element", "screenshot_full_page", "record_video",
+                "har_export", "websocket_log", "service_worker",
+                "cache_storage", "indexeddb", "permission_state",
+                "device_info", "print_to_pdf", "find_elements", "assert"
             ),
             names
         )
@@ -291,5 +295,79 @@ class McpUnitTest {
         assertEquals("accept", McpOverrides.dialogState("p1")?.policy)
         McpOverrides.clearAll()
         assertNull(McpOverrides.dialogState("p1"))
+    }
+
+    @Test
+    fun batch4FilenameSanitized() {
+        assertEquals("a_b.pdf", McpCapture.sanitizeFilename("a b", "sky", ".pdf"))
+        assertEquals("x.mp4", McpCapture.sanitizeFilename("../x.mp4", "sky", ".mp4"))
+        assertEquals("sky.har", McpCapture.sanitizeFilename("", "sky", ".har"))
+        assertTrue(!McpCapture.sanitizeFilename("../../etc/passwd", "sky", ".pdf").contains("/"))
+    }
+
+    @Test
+    fun harExportHonestUnknownsAndSanitizedHeaders() {
+        val entries = listOf(
+            McpPageLog.NetworkEntry(
+                1_700_000_000_000L, "GET", "https://example.com/a", true, false,
+                McpCapture.sanitizeHeaders(
+                    mapOf(
+                        "Authorization" to "Bearer secret",
+                        "Cookie" to "sid=secret",
+                        "Accept" to "text/html"
+                    )
+                ),
+                status = null
+            ),
+            McpPageLog.NetworkEntry(
+                1_700_000_001_000L, "POST", "https://example.com/api", false, true,
+                emptyMap(), status = 403
+            )
+        )
+        val har = McpCapture.buildHar(entries, "https://example.com/?q=secret", "Example")
+        val text = har.toString()
+        assertTrue(!text.contains("secret"))
+        val log = har.getJSONObject("log")
+        assertEquals("1.2", log.getString("version"))
+        val first = log.getJSONArray("entries").getJSONObject(0)
+        // Passthrough status unknown = 0, never estimated.
+        assertEquals(0, first.getJSONObject("response").getInt("status"))
+        assertEquals(-1, first.getInt("time"))
+        val headers = first.getJSONObject("request").getJSONArray("headers")
+        assertEquals(1, headers.length())
+        assertEquals("accept", headers.getJSONObject(0).getString("name"))
+        val second = log.getJSONArray("entries").getJSONObject(1)
+        assertEquals(403, second.getJSONObject("response").getInt("status"))
+        assertTrue(log.getString("_skyNote").contains("unknown"))
+    }
+
+    @Test
+    fun webSocketHookScriptCapsAndStrips() {
+        val script = McpCapture.webSocketHookScript()
+        assertTrue(script.contains("__skyMcpWsHook"))
+        assertTrue(script.contains("message-in"))
+        assertTrue(script.contains("message-out"))
+        assertTrue(script.contains("slice(0,200)"))
+        assertTrue(script.contains("split('?')[0]"))
+    }
+
+    @Test
+    fun argbToI420Layout() {
+        // 2x2 solid red: Y ~82 (limited range), U ~90, V ~240.
+        val red = (0xFF shl 24) or (0xFF shl 16)
+        val i420 = McpCapture.argbToI420(intArrayOf(red, red, red, red), 2, 2)
+        assertEquals(6, i420.size)
+        val y = i420[0].toInt() and 0xFF
+        val u = i420[4].toInt() and 0xFF
+        val v = i420[5].toInt() and 0xFF
+        assertTrue(y in 75..90)
+        assertTrue(u in 80..100)
+        assertTrue(v in 230..240)
+        // Solid white: Y=235, chroma neutral 128.
+        val white = -1
+        val w = McpCapture.argbToI420(intArrayOf(white, white, white, white), 2, 2)
+        assertEquals(235, w[0].toInt() and 0xFF)
+        assertEquals(128, w[4].toInt() and 0xFF)
+        assertEquals(128, w[5].toInt() and 0xFF)
     }
 }

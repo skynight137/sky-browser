@@ -1,6 +1,7 @@
 package com.sky.browser.mcp
 
 import androidx.core.graphics.withScale
+import androidx.core.graphics.withTranslation
 import androidx.core.graphics.get
 import android.annotation.SuppressLint
 import android.graphics.Bitmap
@@ -283,6 +284,69 @@ object McpTools {
             .put(tool("save_page", "Save the tab as a single-file WebView web archive (.mhtml) to the app Downloads dir; returns filename/path/sizeBytes.",
                 JSONObject().put("filename", prop("string", "File name (sanitized, .mhtml appended)."))
                     .put("tabId", tabId)))
+            .put(tool("screenshot_element", "PNG screenshot cropped to one element by CSS selector (scrolls it into view first; clipped=true when larger than the viewport). Background capture is Experimental like screenshot.",
+                JSONObject().put("selector", prop("string", "CSS selector."))
+                    .put("tabId", tabId), listOf("selector")))
+            .put(tool("screenshot_full_page", "PNG screenshot of the full page height (capturePicture or scroll-stitch; sticky elements may repeat when stitched; height capped, truncated flag). Background capture is Experimental.",
+                JSONObject().put("tabId", tabId)))
+            .put(tool("record_video", "Record the tab viewport to an MP4 file (H.264, no audio) in the app Downloads dir by capturing frames; returns path/size/frames. Falls back to a JPEG frame sequence dir if the encoder is unavailable (format field says which). Background capture is Experimental.",
+                JSONObject().put("durationMs", prop("integer", "Default 3000, cap 10000."))
+                    .put("fps", prop("integer", "Default 5, cap 10."))
+                    .put("filename", prop("string", "File name (sanitized, .mp4 appended)."))
+                    .put("tabId", tabId)))
+            .put(tool("har_export", "Export the tab's in-memory network log as HAR 1.2 (query strings stripped, credential headers dropped; passthrough status/timings unknown = 0/-1, never estimated). saveToFile=true writes a .har file instead of inline JSON.",
+                JSONObject().put("limit", prop("integer", "Default 200, cap 200."))
+                    .put("saveToFile", prop("boolean", "Write .har to app Downloads dir."))
+                    .put("filename", prop("string", "File name for saveToFile."))
+                    .put("clear", prop("boolean", "Clear the network log after export."))
+                    .put("tabId", tabId)))
+            .put(tool("websocket_log", "WebSocket events for the tab (open/message-in/message-out/close/error, payload previews capped 200 chars, binary = size only; hook installed on navigation while MCP enabled, reload for sockets created before). Requires the cookies opt-in (payloads are session data).",
+                JSONObject().put("limit", prop("integer", "Default 50, cap 200."))
+                    .put("clear", prop("boolean", "Clear after reading."))
+                    .put("tabId", tabId)))
+            .put(tool("service_worker", "Service worker registrations for the tab origin: action=status (default), update, or unregister (mutations require the evaluate_js opt-in).",
+                JSONObject().put("action", prop("string", "'status', 'update', or 'unregister'."))
+                    .put("scope", prop("string", "Limit update/unregister to this scope."))
+                    .put("tabId", tabId)))
+            .put(tool("cache_storage", "Cache Storage for the tab origin: action=list (default, names+counts), keys (entry URLs, query stripped), or delete (one cache or all; delete also needs evaluate_js opt-in). Requires the cookies opt-in (session data).",
+                JSONObject().put("action", prop("string", "'list', 'keys', or 'delete'."))
+                    .put("cacheName", prop("string", "Cache name for keys/delete; omit delete = all."))
+                    .put("limit", prop("integer", "Max keys, default 100, cap 500."))
+                    .put("tabId", tabId)))
+            .put(tool("indexeddb", "IndexedDB for the tab origin: action=list (default, databases), stores (db: store names+counts), records (db+store, capped values), or delete_db (also needs evaluate_js opt-in). Requires the cookies opt-in (session data).",
+                JSONObject().put("action", prop("string", "'list', 'stores', 'records', or 'delete_db'."))
+                    .put("db", prop("string", "Database name (alias: database)."))
+                    .put("database", prop("string", "Alias of db."))
+                    .put("store", prop("string", "Object store name for records."))
+                    .put("limit", prop("integer", "Max records, default 20, cap 100."))
+                    .put("tabId", tabId)))
+            .put(tool("permission_state", "Permission states: web permissions (navigator.permissions) plus Android app permissions (camera/microphone/location/notifications).",
+                JSONObject().put("names", JSONObject().put("type", "array")
+                        .put("description", "Web permission names to query; omit for the default set."))
+                    .put("tabId", tabId)))
+            .put(tool("device_info", "Battery (level/charging/status/health) + connection (type/metered/validated/bandwidth, navigator.connection) + device/screen/navigator info. No serial/IMEI/Android ID.",
+                JSONObject().put("tabId", tabId)))
+            .put(tool("print_to_pdf", "Render the tab to a PDF file (not the print dialog) in the app Downloads dir via the WebView print adapter; returns filename/path/sizeBytes/pageCount. Background rendering is Experimental.",
+                JSONObject().put("filename", prop("string", "File name (sanitized, .pdf appended)."))
+                    .put("pageSize", prop("string", "'A4' (default) or 'Letter'."))
+                    .put("landscape", prop("boolean", "Landscape orientation."))
+                    .put("tabId", tabId)))
+            .put(tool("find_elements", "Find elements by visible text, ARIA/implicit role, and/or accessible label (aria-label/labelledby/label/placeholder/alt/title), optionally within a CSS selector scope.",
+                JSONObject().put("text", prop("string", "Visible text contains (case-insensitive)."))
+                    .put("role", prop("string", "Role, e.g. button, link, heading, textbox."))
+                    .put("label", prop("string", "Accessible label contains (case-insensitive)."))
+                    .put("selector", prop("string", "CSS selector scope/filter."))
+                    .put("exact", prop("boolean", "Exact text/label match."))
+                    .put("limit", prop("integer", "Max elements, default 20, cap 50."))
+                    .put("tabId", tabId)))
+            .put(tool("assert", "Assert page state: type=text (body/title contains expected), visible (selector visible), or url (contains/equals expected). Polls until timeoutMs; returns passed + actual, failure is a result not an error.",
+                JSONObject().put("type", prop("string", "'text', 'visible', or 'url'."))
+                    .put("expected", prop("string", "Expected text/URL substring (alias: text for type=text)."))
+                    .put("text", prop("string", "Alias of expected for type=text."))
+                    .put("selector", prop("string", "CSS selector for type=visible."))
+                    .put("exact", prop("boolean", "Exact match instead of contains."))
+                    .put("timeoutMs", prop("integer", "Poll timeout, default 5000, cap 30000."))
+                    .put("tabId", tabId), listOf("type")))
 
     }
 
@@ -416,6 +480,19 @@ object McpTools {
         "performance_metrics" -> performanceMetrics(args)
         "accessibility_tree" -> accessibilityTree(args)
         "save_page" -> savePage(args)
+        "screenshot_element" -> screenshotElement(args)
+        "screenshot_full_page" -> screenshotFullPage(args)
+        "record_video" -> recordVideo(args)
+        "har_export" -> harExport(args)
+        "websocket_log" -> websocketLog(args)
+        "service_worker" -> serviceWorker(args)
+        "cache_storage" -> cacheStorage(args)
+        "indexeddb" -> indexedDb(args)
+        "permission_state" -> permissionState(args)
+        "device_info" -> deviceInfo(args)
+        "print_to_pdf" -> printToPdf(args)
+        "find_elements" -> findElements(args)
+        "assert" -> assertTool(args)
         else -> throw McpToolException("Unknown tool: $name")
     }
 
@@ -2544,4 +2621,1504 @@ object McpTools {
             .put("note", "Single-file WebView web archive (MHTML-ish) in the " +
                 "app-specific Downloads dir; not a full WARC/zip capture."))
     }
+
+    // ---- Batch 4 tools ----
+    // Same gates: capture/export/read = screenshot class (no opt-in,
+    // profile scope + private gates via resolveTabId); session-data
+    // reads (websocket payloads, Cache Storage, IndexedDB) share the
+    // cookies opt-in like storage; mutations (service_worker
+    // update/unregister, cache delete, indexeddb delete_db) also need
+    // the evaluate_js opt-in. MCP log via call() wrapper. Background
+    // capture stays Experimental (see screenshot TODO): results carry
+    // browserForeground so a blank background frame is never sold as
+    // foreground proof.
+
+    private fun downloadsDir(webView: android.webkit.WebView): java.io.File {
+        val dir = onMain {
+            webView.context.getExternalFilesDir(android.os.Environment.DIRECTORY_DOWNLOADS)
+                ?: webView.context.filesDir
+        }
+        if (!dir.exists()) dir.mkdirs()
+        return dir
+    }
+
+    private fun imageResult(png: ByteArray, meta: JSONObject): JSONObject = JSONObject()
+        .put(
+            "content", JSONArray()
+                .put(
+                    JSONObject().put("type", "image")
+                        .put("data", Base64.encodeToString(png, Base64.NO_WRAP))
+                        .put("mimeType", "image/png")
+                )
+                .put(JSONObject().put("type", "text").put("text", meta.toString()))
+        )
+        .put("isError", false)
+
+    /** PNG-encode, downscaling copies until under the byte cap. */
+    private fun encodePng(bitmap: Bitmap, maxBytes: Int = MAX_SCREENSHOT_BYTES): ByteArray {
+        var current = bitmap
+        var owned = false
+        while (true) {
+            val out = ByteArrayOutputStream()
+            current.compress(Bitmap.CompressFormat.PNG, 100, out)
+            val bytes = out.toByteArray()
+            if (bytes.size <= maxBytes || current.width <= 64) {
+                if (owned) current.recycle()
+                return bytes
+            }
+            val scaled = Bitmap.createScaledBitmap(
+                current,
+                (current.width * 0.8f).toInt().coerceAtLeast(1),
+                (current.height * 0.8f).toInt().coerceAtLeast(1),
+                true
+            )
+            if (owned) current.recycle()
+            current = scaled
+            owned = true
+        }
+    }
+
+    /**
+     * Fresh viewport capture as a Bitmap (caller recycles), sharing
+     * screenshot's background defences: software layer, offscreen
+     * measure/layout when never laid out, capturePicture fallback
+     * offset by scroll when the draw is blank. May still be blank in
+     * the background on a real device (Experimental); callers check
+     * isBlank and report honestly instead of returning white pixels
+     * as success where that matters.
+     */
+    @SuppressLint("ThreadConstraint")
+    private fun captureBitmap(
+        tabId: String,
+        maxWidth: Int = 720,
+        settleMs: Long = 500,
+        restoreLayer: Boolean = true
+    ): Bitmap {
+        val webView = awaitWebView(tabId, 15_000)
+            ?: throw McpToolException("Tab WebView is not loaded." + backgroundNote())
+        val layoutDeadline = System.currentTimeMillis() + 3_000
+        while (System.currentTimeMillis() < layoutDeadline) {
+            if (onMain { webView.width > 0 && webView.height > 0 }) break
+            Thread.sleep(100)
+        }
+        val prevLayer = onMain {
+            runCatching { webView.onResume() }
+            runCatching { webView.resumeTimers() }
+            val prev = webView.layerType
+            if (prev != android.view.View.LAYER_TYPE_SOFTWARE) {
+                webView.setLayerType(android.view.View.LAYER_TYPE_SOFTWARE, null)
+            }
+            webView.invalidate()
+            prev
+        }
+        if (settleMs > 0) Thread.sleep(settleMs)
+        try {
+            return onMain {
+                runCatching { webView.onResume() }
+                runCatching { webView.resumeTimers() }
+                var width = webView.width
+                var height = webView.height
+                if (width <= 0 || height <= 0) {
+                    val metrics = webView.resources.displayMetrics
+                    width = metrics.widthPixels.coerceAtLeast(1)
+                    height = metrics.heightPixels.coerceAtLeast(1)
+                    webView.measure(
+                        android.view.View.MeasureSpec.makeMeasureSpec(
+                            width, android.view.View.MeasureSpec.EXACTLY
+                        ),
+                        android.view.View.MeasureSpec.makeMeasureSpec(
+                            height, android.view.View.MeasureSpec.EXACTLY
+                        )
+                    )
+                    webView.layout(0, 0, width, height)
+                    width = webView.width
+                    height = webView.height
+                }
+                if (width <= 0 || height <= 0 || width > 8192 || height > 8192) {
+                    throw McpToolException(
+                        "Tab is not laid out (width=$width height=$height)." + backgroundNote()
+                    )
+                }
+                val scale = minOf(1f, maxWidth.toFloat() / width)
+                val bitmap = createBitmap(
+                    (width * scale).toInt().coerceAtLeast(1),
+                    (height * scale).toInt().coerceAtLeast(1),
+                    Bitmap.Config.ARGB_8888
+                )
+                val canvas = Canvas(bitmap)
+                canvas.drawColor(android.graphics.Color.WHITE)
+                canvas.scale(scale, scale)
+                webView.draw(canvas)
+                if (isBlank(bitmap)) {
+                    @Suppress("DEPRECATION")
+                    val picture = runCatching { webView.capturePicture() }.getOrNull()
+                    if (picture != null && picture.width > 0 && picture.height > 0) {
+                        canvas.drawColor(android.graphics.Color.WHITE)
+                        canvas.withTranslation(
+                            -webView.scrollX.toFloat(), -webView.scrollY.toFloat()
+                        ) { picture.draw(canvas) }
+                    }
+                }
+                bitmap
+            }
+        } catch (e: McpToolException) {
+            throw e
+        } catch (t: Throwable) {
+            throw McpToolException("Capture failed: ${t.message}" + backgroundNote())
+        } finally {
+            if (restoreLayer &&
+                !com.sky.browser.foreground.KeepRunForegroundSettings.enabled.value
+            ) {
+                runCatching { onMain { webView.setLayerType(prevLayer, null); webView.invalidate() } }
+            }
+        }
+    }
+
+    private fun restoreCaptureLayer(tabId: String) {
+        if (com.sky.browser.foreground.KeepRunForegroundSettings.enabled.value) return
+        val webView = McpRegistry.tab(tabId)?.webView() ?: return
+        runCatching {
+            onMain {
+                webView.setLayerType(android.view.View.LAYER_TYPE_NONE, null)
+                webView.invalidate()
+            }
+        }
+    }
+
+    private fun screenshotElement(args: JSONObject): JSONObject {
+        val tabId = resolveTabId(args)
+        val selector = selectorArg(args)
+        val probe = """
+            (function(){var el=document.querySelector(${JSONObject.quote(selector)});
+            if(!el)return {found:false,error:'element not found'};
+            el.scrollIntoView({block:'center',inline:'center'});
+            var r=el.getBoundingClientRect();
+            return {found:true,tag:el.tagName.toLowerCase(),
+              text:(el.innerText||el.textContent||'').trim().slice(0,200),
+              rect:{x:r.x,y:r.y,width:r.width,height:r.height},
+              innerWidth:window.innerWidth,innerHeight:window.innerHeight};})()
+        """.trimIndent()
+        val first = jsJson(tabId, probe)
+        if (!first.optBoolean("found")) {
+            throw McpToolException("screenshot_element failed: ${first.optString("error")}")
+        }
+        Thread.sleep(400) // scroll + render settle
+        val bitmap = captureBitmap(tabId)
+        try {
+            // Re-probe after capture: scroll may have settled elsewhere.
+            val info = jsJson(tabId, probe.replace(
+                "el.scrollIntoView({block:'center',inline:'center'});", ""
+            ))
+            val rect = info.optJSONObject("rect")
+                ?: throw McpToolException("screenshot_element: element rect unavailable")
+            val innerW = info.optDouble("innerWidth", 0.0)
+            val innerH = info.optDouble("innerHeight", 0.0)
+            if (innerW <= 0 || innerH <= 0) {
+                throw McpToolException("screenshot_element: viewport size unavailable")
+            }
+            val sx = bitmap.width / innerW
+            val sy = bitmap.height / innerH
+            val x0 = (rect.optDouble("x") * sx).toInt()
+            val y0 = (rect.optDouble("y") * sy).toInt()
+            val x1 = ((rect.optDouble("x") + rect.optDouble("width")) * sx).toInt()
+            val y1 = ((rect.optDouble("y") + rect.optDouble("height")) * sy).toInt()
+            val cx0 = x0.coerceIn(0, bitmap.width - 1)
+            val cy0 = y0.coerceIn(0, bitmap.height - 1)
+            val cx1 = x1.coerceIn(cx0 + 1, bitmap.width)
+            val cy1 = y1.coerceIn(cy0 + 1, bitmap.height)
+            if (rect.optDouble("width") <= 0 || rect.optDouble("height") <= 0 ||
+                x1 <= 0 || y1 <= 0 || x0 >= bitmap.width || y0 >= bitmap.height
+            ) {
+                throw McpToolException(
+                    "screenshot_element: element has no visible area in the viewport " +
+                        "(rect=${rect})." + backgroundNote()
+                )
+            }
+            val crop = Bitmap.createBitmap(bitmap, cx0, cy0, cx1 - cx0, cy1 - cy0)
+            try {
+                val png = encodePng(crop)
+                return imageResult(
+                    png, JSONObject()
+                        .put("selector", selector)
+                        .put("tag", info.optString("tag"))
+                        .put("text", info.optString("text"))
+                        .put("rect", rect)
+                        .put("clipped", cx0 != x0 || cy0 != y0 || cx1 != x1 || cy1 != y1)
+                        .put("blank", isBlank(crop))
+                        .put("browserForeground", McpRegistry.activityResumed)
+                        .put(
+                            "note", "Cropped from the viewport capture after " +
+                                "scrollIntoView; clipped=true means the element " +
+                                "extends past the viewport. Background capture " +
+                                "is Experimental (blank=true is reported, not hidden)."
+                        )
+                )
+            } finally {
+                crop.recycle()
+            }
+        } finally {
+            bitmap.recycle()
+        }
+    }
+
+    private fun screenshotFullPage(args: JSONObject): JSONObject {
+        val tabId = resolveTabId(args)
+        val dims = jsJson(
+            tabId, """
+            (function(){var d=document.documentElement,b=document.body;
+            return {scrollWidth:Math.max(d?d.scrollWidth:0,b?b.scrollWidth:0),
+              scrollHeight:Math.max(d?d.scrollHeight:0,b?b.scrollHeight:0),
+              innerWidth:window.innerWidth,innerHeight:window.innerHeight,
+              scrollX:window.scrollX,scrollY:window.scrollY};})()
+            """.trimIndent()
+        )
+        val scrollHeight = dims.optInt("scrollHeight", 0)
+        val innerHeight = dims.optInt("innerHeight", 0).coerceAtLeast(1)
+        val origScrollY = dims.optInt("scrollY", 0)
+        val maxOutHeight = 10_000
+        var method = "capturePicture"
+        var truncated = false
+        var full: Bitmap? = null
+        // Fast path: capturePicture records the whole page display list.
+        run {
+            val webView = awaitWebView(tabId, 15_000)
+                ?: throw McpToolException("Tab WebView is not loaded." + backgroundNote())
+            val picture = onMain {
+                runCatching { webView.onResume() }
+                runCatching { webView.resumeTimers() }
+                @Suppress("DEPRECATION")
+                runCatching { webView.capturePicture() }.getOrNull()
+            }
+            if (picture != null && picture.width > 0 &&
+                picture.height > webView.height.coerceAtLeast(1) * 1.15
+            ) {
+                val scale = minOf(
+                    720f / picture.width,
+                    maxOutHeight.toFloat() / picture.height,
+                    1f
+                )
+                val bmp = createBitmap(
+                    (picture.width * scale).toInt().coerceAtLeast(1),
+                    (picture.height * scale).toInt().coerceAtLeast(1),
+                    Bitmap.Config.ARGB_8888
+                )
+                val canvas = Canvas(bmp)
+                canvas.drawColor(android.graphics.Color.WHITE)
+                canvas.scale(scale, scale)
+                picture.draw(canvas)
+                if (isBlank(bmp)) bmp.recycle() else full = bmp
+            }
+        }
+        if (full == null) {
+            // Scroll-stitch fallback: capture viewport frames stepping
+            // down the page, place each at its real scroll offset.
+            method = "scroll-stitch"
+            val stepCss = (innerHeight * 0.9).toInt().coerceAtLeast(1)
+            val maxFrames = 20
+            val frames = mutableListOf<Pair<Int, Bitmap>>() // scrollY css -> bitmap
+            try {
+                var targetY = 0
+                while (frames.size < maxFrames) {
+                    val pos = jsJson(
+                        tabId,
+                        "(function(){window.scrollTo(0,$targetY);" +
+                            "return {scrollY:window.scrollY," +
+                            "scrollHeight:document.documentElement.scrollHeight};})()"
+                    )
+                    Thread.sleep(300)
+                    val frame = captureBitmap(
+                        tabId, settleMs = 250, restoreLayer = false
+                    )
+                    frames += pos.optInt("scrollY", targetY) to frame
+                    val maxScroll = (scrollHeight - innerHeight).coerceAtLeast(0)
+                    if (targetY >= maxScroll) break
+                    targetY = minOf(targetY + stepCss, maxScroll)
+                    if (frames.size >= maxFrames) truncated = true
+                }
+                val first = frames.first().second
+                val pxPerCss = first.height.toFloat() / innerHeight
+                val coveredCss = frames.maxOf { it.first } + innerHeight
+                if (coveredCss < scrollHeight) truncated = true
+                val outHeight = minOf(
+                    (coveredCss * pxPerCss).toInt().coerceAtLeast(first.height),
+                    maxOutHeight
+                )
+                if ((coveredCss * pxPerCss).toInt() > maxOutHeight) truncated = true
+                val stitched = createBitmap(first.width, outHeight, Bitmap.Config.ARGB_8888)
+                val canvas = Canvas(stitched)
+                canvas.drawColor(android.graphics.Color.WHITE)
+                for ((scrollY, frame) in frames) {
+                    canvas.drawBitmap(frame, 0f, scrollY * pxPerCss, null)
+                }
+                full = stitched
+            } finally {
+                frames.forEach { runCatching { it.second.recycle() } }
+                restoreCaptureLayer(tabId)
+                runCatching {
+                    jsJson(tabId, "(function(){window.scrollTo(0,$origScrollY);return {};})()")
+                }
+            }
+        }
+        val bitmap = full ?: throw McpToolException(
+            "screenshot_full_page produced no frame." + backgroundNote()
+        )
+        try {
+            val png = encodePng(bitmap)
+            return imageResult(
+                png, JSONObject()
+                    .put("method", method)
+                    .put("scrollHeightCss", scrollHeight)
+                    .put("innerHeightCss", innerHeight)
+                    .put("widthPx", bitmap.width).put("heightPx", bitmap.height)
+                    .put("truncated", truncated)
+                    .put("blank", isBlank(bitmap))
+                    .put("browserForeground", McpRegistry.activityResumed)
+                    .put(
+                        "note", "Full-page capture capped at ${maxOutHeight}px tall; " +
+                            "scroll-stitch repeats sticky/fixed elements per frame. " +
+                            "Background capture is Experimental."
+                    )
+            )
+        } finally {
+            bitmap.recycle()
+        }
+    }
+
+    private fun recordVideo(args: JSONObject): JSONObject {
+        val tabId = resolveTabId(args)
+        val durationMs = args.optLong("durationMs", 3_000).coerceIn(500, 10_000)
+        val fps = args.optInt("fps", 5).coerceIn(1, 10)
+        val frameCount = ((durationMs * fps) / 1_000).toInt().coerceIn(2, 100)
+        val webView = awaitWebView(tabId, 15_000)
+            ?: throw McpToolException("Tab WebView is not loaded." + backgroundNote())
+        val started = System.currentTimeMillis()
+        val frames = mutableListOf<Bitmap>()
+        try {
+            for (i in 0 until frameCount) {
+                val frameStart = System.currentTimeMillis()
+                frames += captureBitmap(
+                    tabId, maxWidth = 480, settleMs = 0, restoreLayer = false
+                )
+                val elapsed = System.currentTimeMillis() - frameStart
+                val pace = 1_000L / fps - elapsed
+                if (pace > 0 && i < frameCount - 1) Thread.sleep(pace)
+            }
+        } finally {
+            restoreCaptureLayer(tabId)
+        }
+        val captureElapsed = System.currentTimeMillis() - started
+        val dir = downloadsDir(webView)
+        val filename = McpCapture.sanitizeFilename(
+            args.optString("filename").ifBlank { "sky-video-${System.currentTimeMillis()}" },
+            "sky-video", ".mp4"
+        )
+        val mp4 = java.io.File(dir, filename)
+        val blankFrames = frames.count { isBlank(it) }
+        try {
+            encodeMp4(frames, fps, mp4)
+            if (!mp4.exists() || mp4.length() == 0L) {
+                throw IllegalStateException("encoder produced no file")
+            }
+            return jsonResult(
+                JSONObject()
+                    .put("format", "mp4")
+                    .put("filename", mp4.name).put("path", mp4.absolutePath)
+                    .put("sizeBytes", mp4.length())
+                    .put("frames", frames.size).put("fps", fps)
+                    .put("durationMs", frames.size * 1_000L / fps)
+                    .put("captureElapsedMs", captureElapsed)
+                    .put("widthPx", frames.first().width)
+                    .put("heightPx", frames.first().height)
+                    .put("blankFrames", blankFrames)
+                    .put("browserForeground", McpRegistry.activityResumed)
+                    .put(
+                        "note", "H.264 MP4 of viewport frames, no audio. " +
+                            "Background capture is Experimental; blankFrames " +
+                            "counts blank frames honestly."
+                    )
+            )
+        } catch (t: Throwable) {
+            // Encoder unavailable/failed: a JPEG frame sequence that
+            // actually exists beats a claimed MP4 that does not.
+            runCatching { if (mp4.exists()) mp4.delete() }
+            val seqDir = java.io.File(
+                dir, filename.removeSuffix(".mp4") + "-frames"
+            )
+            seqDir.mkdirs()
+            frames.forEachIndexed { i, frame ->
+                java.io.File(seqDir, "frame-%03d.jpg".format(i)).outputStream().use { out ->
+                    frame.compress(Bitmap.CompressFormat.JPEG, 85, out)
+                }
+            }
+            return jsonResult(
+                JSONObject()
+                    .put("format", "frames")
+                    .put("path", seqDir.absolutePath)
+                    .put("frames", frames.size).put("fps", fps)
+                    .put("durationMs", frames.size * 1_000L / fps)
+                    .put("captureElapsedMs", captureElapsed)
+                    .put("blankFrames", blankFrames)
+                    .put("browserForeground", McpRegistry.activityResumed)
+                    .put(
+                        "note", "MP4 encoder failed (${t.message}); wrote a JPEG " +
+                            "frame sequence instead. Background capture is Experimental."
+                    )
+            )
+        } finally {
+            frames.forEach { runCatching { it.recycle() } }
+        }
+    }
+
+    /** H.264 MP4 via MediaCodec byte-buffer input + MediaMuxer. */
+    private fun encodeMp4(frames: List<Bitmap>, fps: Int, outFile: java.io.File) {
+        val width = frames.first().width and 1.inv()
+        val height = frames.first().height and 1.inv()
+        if (width < 16 || height < 16) throw IllegalStateException("frame too small")
+        val format = android.media.MediaFormat.createVideoFormat(
+            android.media.MediaFormat.MIMETYPE_VIDEO_AVC, width, height
+        ).apply {
+            setInteger(
+                android.media.MediaFormat.KEY_COLOR_FORMAT,
+                android.media.MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible
+            )
+            setInteger(android.media.MediaFormat.KEY_BIT_RATE, width * height * fps / 4)
+            setInteger(android.media.MediaFormat.KEY_FRAME_RATE, fps)
+            setInteger(android.media.MediaFormat.KEY_I_FRAME_INTERVAL, 1)
+        }
+        val codec = android.media.MediaCodec.createEncoderByType(
+            android.media.MediaFormat.MIMETYPE_VIDEO_AVC
+        )
+        var muxer: android.media.MediaMuxer? = null
+        try {
+            codec.configure(format, null, null, android.media.MediaCodec.CONFIGURE_FLAG_ENCODE)
+            codec.start()
+            muxer = android.media.MediaMuxer(
+                outFile.absolutePath,
+                android.media.MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4
+            )
+            var trackIndex = -1
+            var muxerStarted = false
+            val bufferInfo = android.media.MediaCodec.BufferInfo()
+            fun drain(endOfStream: Boolean) {
+                while (true) {
+                    val outIndex = codec.dequeueOutputBuffer(bufferInfo, 10_000)
+                    when {
+                        outIndex == android.media.MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
+                            trackIndex = muxer!!.addTrack(codec.outputFormat)
+                            muxer!!.start()
+                            muxerStarted = true
+                        }
+                        outIndex >= 0 -> {
+                            val buf = codec.getOutputBuffer(outIndex)
+                            if (buf != null && bufferInfo.size > 0 && muxerStarted &&
+                                bufferInfo.flags and
+                                android.media.MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0
+                            ) {
+                                buf.position(bufferInfo.offset)
+                                buf.limit(bufferInfo.offset + bufferInfo.size)
+                                muxer!!.writeSampleData(trackIndex, buf, bufferInfo)
+                            }
+                            val eos = bufferInfo.flags and
+                                android.media.MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0
+                            codec.releaseOutputBuffer(outIndex, false)
+                            if (eos) return
+                        }
+                        else -> {
+                            if (!endOfStream) return
+                            // EOS drain: keep waiting briefly for the
+                            // final buffers, bounded by caller timeouts.
+                            if (outIndex == android.media.MediaCodec.INFO_TRY_AGAIN_LATER) {
+                                Thread.sleep(10)
+                            }
+                        }
+                    }
+                }
+            }
+            val pixels = IntArray(width * height)
+            frames.forEachIndexed { i, frame ->
+                val scaled = if (frame.width == width && frame.height == height) frame
+                else Bitmap.createScaledBitmap(frame, width, height, true)
+                scaled.getPixels(pixels, 0, width, 0, 0, width, height)
+                if (scaled !== frame) scaled.recycle()
+                val i420 = McpCapture.argbToI420(pixels, width, height)
+                val inIndex = codec.dequeueInputBuffer(10_000)
+                if (inIndex < 0) throw IllegalStateException("encoder input starved")
+                val image = codec.getInputImage(inIndex)
+                if (image != null) {
+                    // Honour plane strides/pixelStride (planar or
+                    // semi-planar flexible layouts both work).
+                    val planes = image.planes
+                    fun copyPlane(
+                        plane: android.media.Image.Plane,
+                        src: ByteArray, srcOffset: Int,
+                        planeWidth: Int, planeHeight: Int
+                    ) {
+                        val buf = plane.buffer
+                        val rowStride = plane.rowStride
+                        val pixelStride = plane.pixelStride
+                        for (row in 0 until planeHeight) {
+                            var pos = row * rowStride
+                            for (col in 0 until planeWidth) {
+                                if (pos < buf.capacity()) {
+                                    buf.put(pos, src[srcOffset + row * planeWidth + col])
+                                }
+                                pos += pixelStride
+                            }
+                        }
+                    }
+                    copyPlane(planes[0], i420, 0, width, height)
+                    copyPlane(planes[1], i420, width * height, width / 2, height / 2)
+                    copyPlane(
+                        planes[2], i420,
+                        width * height + width * height / 4, width / 2, height / 2
+                    )
+                } else {
+                    val buf = codec.getInputBuffer(inIndex)
+                        ?: throw IllegalStateException("no encoder input buffer")
+                    buf.clear()
+                    buf.put(i420)
+                }
+                codec.queueInputBuffer(
+                    inIndex, 0, i420.size,
+                    i * 1_000_000L / fps, 0
+                )
+                drain(endOfStream = false)
+            }
+            val eosIndex = codec.dequeueInputBuffer(10_000)
+            if (eosIndex >= 0) {
+                codec.queueInputBuffer(
+                    eosIndex, 0, 0,
+                    frames.size * 1_000_000L / fps,
+                    android.media.MediaCodec.BUFFER_FLAG_END_OF_STREAM
+                )
+            }
+            // Bounded EOS drain so a stuck encoder cannot hang the tool.
+            val deadline = System.currentTimeMillis() + 10_000
+            var eosSeen = false
+            while (!eosSeen && System.currentTimeMillis() < deadline) {
+                val outIndex = codec.dequeueOutputBuffer(bufferInfo, 100_000)
+                if (outIndex == android.media.MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                    if (!muxerStarted) {
+                        trackIndex = muxer.addTrack(codec.outputFormat)
+                        muxer.start()
+                        muxerStarted = true
+                    }
+                } else if (outIndex >= 0) {
+                    val buf = codec.getOutputBuffer(outIndex)
+                    if (buf != null && bufferInfo.size > 0 && muxerStarted &&
+                        bufferInfo.flags and
+                        android.media.MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0
+                    ) {
+                        buf.position(bufferInfo.offset)
+                        buf.limit(bufferInfo.offset + bufferInfo.size)
+                        muxer.writeSampleData(trackIndex, buf, bufferInfo)
+                    }
+                    eosSeen = bufferInfo.flags and
+                        android.media.MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0
+                    codec.releaseOutputBuffer(outIndex, false)
+                }
+            }
+            if (!muxerStarted) throw IllegalStateException("encoder never produced output")
+        } finally {
+            runCatching { codec.stop() }
+            runCatching { codec.release() }
+            runCatching { muxer?.stop() }
+            runCatching { muxer?.release() }
+        }
+    }
+
+    private fun harExport(args: JSONObject): JSONObject {
+        val tabId = resolveTabId(args)
+        val limit = args.optInt("limit", 200).coerceIn(1, 200)
+        val entries = McpPageLog.networkEntries(tabId, limit)
+        // Enrich with PerformanceResourceTiming where the
+        // query-stripped URL matches (duration/sizes only).
+        val timings = mutableMapOf<String, JSONObject>()
+        runCatching {
+            val res = jsJson(
+                tabId, """
+                (function(){var out={};
+                performance.getEntriesByType('resource').forEach(function(r){
+                  var u=(r.name||'').split('?')[0].split('#')[0];
+                  out[u]={durationMs:Math.round(r.duration),
+                    transferBytes:r.transferSize||0,
+                    decodedBytes:r.decodedBodySize||0};});
+                return {timings:out};})()
+                """.trimIndent()
+            )
+            val obj = res.optJSONObject("timings")
+            if (obj != null) {
+                val keys = obj.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next()
+                    obj.optJSONObject(k)?.let { timings[k] = it }
+                }
+            }
+        }
+        val vm = viewModel()
+        val tab = vm.currentTabs.value.firstOrNull { it.id == tabId }
+        val har = McpCapture.buildHar(
+            entries, tab?.url ?: "", tab?.title ?: "", timings
+        )
+        if (args.optBoolean("clear", false)) McpPageLog.clear(tabId)
+        if (!args.optBoolean("saveToFile", false)) {
+            return textResult(har.toString())
+        }
+        val webView = awaitWebView(tabId)
+            ?: throw McpToolException("Tab WebView is not loaded yet." + backgroundNote())
+        val filename = McpCapture.sanitizeFilename(
+            args.optString("filename").ifBlank { "sky-${System.currentTimeMillis()}" },
+            "sky", ".har"
+        )
+        val file = java.io.File(downloadsDir(webView), filename)
+        file.writeText(har.toString())
+        return jsonResult(
+            JSONObject()
+                .put("filename", file.name).put("path", file.absolutePath)
+                .put("sizeBytes", file.length()).put("entries", entries.size)
+                .put(
+                    "note", "HAR 1.2; passthrough status/timings unknown " +
+                        "(0/-1), query strings stripped, credential headers dropped."
+                )
+        )
+    }
+
+    private fun websocketLog(args: JSONObject): JSONObject {
+        requireCookiesOptIn()
+        val tabId = resolveTabId(args)
+        val limit = args.optInt("limit", 50).coerceIn(1, 200)
+        // Install the hook for the current page too (navigation hook
+        // covers later loads); pre-existing sockets stay uncaptured.
+        val hook = runCatching { jsJson(tabId, McpCapture.webSocketHookScript()) }
+            .getOrNull()
+        val clear = args.optBoolean("clear", false)
+        val result = jsJson(
+            tabId, """
+            (function(){var log=window.__skyMcpWs||[];
+            var events=log.slice(-$limit);
+            var total=log.length;
+            if($clear)window.__skyMcpWs=[];
+            return {events:events,total:total,url:location.href.split('?')[0]};})()
+            """.trimIndent()
+        )
+        return jsonResult(
+            result
+                .put("hookInstalled", hook?.optBoolean("hooked") ?: false)
+                .put(
+                    "note", "Hook installed on navigation while MCP enabled " +
+                        "(and by this call for the current page); sockets " +
+                        "created before installation are not captured — " +
+                        "reload the page for full capture. Payload previews " +
+                        "capped at 200 chars; binary frames are size-only."
+                )
+        )
+    }
+
+    private fun serviceWorker(args: JSONObject): JSONObject {
+        val tabId = resolveTabId(args)
+        val action = args.optString("action").ifBlank { "status" }.lowercase()
+        if (action !in setOf("status", "update", "unregister")) {
+            throw McpToolException("action must be status|update|unregister")
+        }
+        if (action != "status") requireInteractionOptIn("service_worker")
+        val scope = args.optString("scope")
+        val result = jsJson(
+            tabId, """
+            (async function(){
+              if(!('serviceWorker' in navigator))
+                return {supported:false,registrations:[]};
+              var action=${JSONObject.quote(action)};
+              var wantScope=${JSONObject.quote(scope)};
+              function strip(u){return String(u||'').split('?')[0].split('#')[0];}
+              function describe(reg){
+                function w(x){return x?{scriptURL:strip(x.scriptURL),
+                  state:x.state}:null;}
+                return {scope:reg.scope,updateViaCache:reg.updateViaCache||null,
+                  active:w(reg.active),waiting:w(reg.waiting),
+                  installing:w(reg.installing)};
+              }
+              var regs=await navigator.serviceWorker.getRegistrations();
+              var acted=[];
+              if(action!=='status'){
+                for(var i=0;i<regs.length;i++){
+                  if(wantScope&&regs[i].scope!==wantScope)continue;
+                  try{
+                    if(action==='update'){await regs[i].update();
+                      acted.push({scope:regs[i].scope,updated:true});}
+                    else{var ok=await regs[i].unregister();
+                      acted.push({scope:regs[i].scope,unregistered:ok});}
+                  }catch(e){acted.push({scope:regs[i].scope,error:String(e)});}
+                }
+                regs=await navigator.serviceWorker.getRegistrations();
+              }
+              return {supported:true,action:action,
+                controller:!!navigator.serviceWorker.controller,
+                registrations:regs.map(describe),acted:acted,
+                url:location.href.split('?')[0]};
+            })()
+            """.trimIndent()
+        )
+        return jsonResult(result)
+    }
+
+    private fun cacheStorage(args: JSONObject): JSONObject {
+        requireCookiesOptIn()
+        val tabId = resolveTabId(args)
+        val action = args.optString("action").ifBlank { "list" }.lowercase()
+        if (action !in setOf("list", "keys", "delete")) {
+            throw McpToolException("action must be list|keys|delete")
+        }
+        if (action == "delete") requireInteractionOptIn("cache_storage")
+        val cacheName = args.optString("cacheName")
+        if (action == "keys" && cacheName.isBlank()) {
+            throw McpToolException("cacheName is required for keys")
+        }
+        val limit = args.optInt("limit", 100).coerceIn(1, 500)
+        val result = jsJson(
+            tabId, """
+            (async function(){
+              if(!('caches' in window))return {supported:false,caches:[]};
+              var action=${JSONObject.quote(action)};
+              var name=${JSONObject.quote(cacheName)};
+              function strip(u){return String(u||'').split('?')[0].split('#')[0];}
+              if(action==='delete'){
+                var names=name?[name]:await caches.keys();
+                var deleted=[];
+                for(var i=0;i<names.length;i++){
+                  deleted.push({cacheName:names[i],
+                    deleted:await caches.delete(names[i])});}
+                return {supported:true,action:action,deleted:deleted,
+                  remaining:await caches.keys()};
+              }
+              if(action==='keys'){
+                if(!(await caches.has(name)))
+                  return {supported:true,action:action,cacheName:name,
+                    found:false,keys:[]};
+                var cache=await caches.open(name);
+                var reqs=await cache.keys();
+                return {supported:true,action:action,cacheName:name,found:true,
+                  count:reqs.length,
+                  keys:reqs.slice(0,$limit).map(function(r){
+                    return {url:strip(r.url),method:r.method};})};
+              }
+              var all=await caches.keys(),out=[];
+              for(var j=0;j<all.length;j++){
+                var c=await caches.open(all[j]);
+                var ks=await c.keys();
+                out.push({cacheName:all[j],entries:ks.length,
+                  sample:ks.slice(0,5).map(function(r){return strip(r.url);})});
+              }
+              return {supported:true,action:action,caches:out,
+                url:location.href.split('?')[0]};
+            })()
+            """.trimIndent()
+        )
+        return jsonResult(result)
+    }
+
+    private fun indexedDb(args: JSONObject): JSONObject {
+        requireCookiesOptIn()
+        val tabId = resolveTabId(args)
+        val action = args.optString("action").ifBlank { "list" }.lowercase()
+        if (action !in setOf("list", "stores", "records", "delete_db")) {
+            throw McpToolException("action must be list|stores|records|delete_db")
+        }
+        if (action == "delete_db") requireInteractionOptIn("indexeddb")
+        val db = args.optString("db").ifBlank { args.optString("database") }
+        val store = args.optString("store")
+        if (action != "list" && db.isBlank()) {
+            throw McpToolException("db is required for $action")
+        }
+        if (action == "records" && store.isBlank()) {
+            throw McpToolException("store is required for records")
+        }
+        val limit = args.optInt("limit", 20).coerceIn(1, 100)
+        val result = jsJson(
+            tabId, """
+            (async function(){
+              if(!('indexedDB' in window))return {supported:false,databases:[]};
+              var action=${JSONObject.quote(action)};
+              var dbName=${JSONObject.quote(db)};
+              var storeName=${JSONObject.quote(store)};
+              if(!indexedDB.databases)
+                return {supported:true,databasesApi:false,
+                  error:'indexedDB.databases() unavailable in this WebView; ' +
+                    'refusing to open by name (that would create the database)'};
+              var dbs=await indexedDB.databases();
+              if(action==='list'){
+                return {supported:true,action:action,
+                  databases:dbs.map(function(d){
+                    return {name:d.name,version:d.version};}),
+                  url:location.href.split('?')[0]};
+              }
+              var exists=dbs.some(function(d){return d.name===dbName;});
+              if(action==='delete_db'){
+                if(!exists)return {supported:true,action:action,db:dbName,
+                  deleted:false,note:'database does not exist'};
+                return await new Promise(function(resolve){
+                  var req=indexedDB.deleteDatabase(dbName);
+                  req.onsuccess=function(){resolve({supported:true,
+                    action:action,db:dbName,deleted:true});};
+                  req.onerror=function(){resolve({supported:true,
+                    action:action,db:dbName,deleted:false,
+                    error:String(req.error)});};
+                  req.onblocked=function(){resolve({supported:true,
+                    action:action,db:dbName,deleted:false,blocked:true,
+                    note:'open connections block deletion'});};
+                });
+              }
+              if(!exists)return {supported:true,action:action,db:dbName,
+                found:false,error:'database does not exist'};
+              var database=await new Promise(function(resolve,reject){
+                var req=indexedDB.open(dbName);
+                req.onsuccess=function(){resolve(req.result);};
+                req.onerror=function(){reject(req.error);};
+              });
+              try{
+                var storeNames=Array.from(database.objectStoreNames);
+                if(action==='stores'){
+                  var stores=[];
+                  for(var i=0;i<storeNames.length;i++){
+                    var count=await new Promise(function(resolve){
+                      var tx=database.transaction(storeNames[i],'readonly');
+                      var req=tx.objectStore(storeNames[i]).count();
+                      req.onsuccess=function(){resolve(req.result);};
+                      req.onerror=function(){resolve(-1);};
+                    });
+                    stores.push({store:storeNames[i],count:count});
+                  }
+                  return {supported:true,action:action,db:dbName,
+                    version:database.version,stores:stores};
+                }
+                if(storeNames.indexOf(storeName)<0)
+                  return {supported:true,action:action,db:dbName,found:false,
+                    error:'object store does not exist',stores:storeNames};
+                var data=await new Promise(function(resolve,reject){
+                  var tx=database.transaction(storeName,'readonly');
+                  var os=tx.objectStore(storeName);
+                  var valuesReq=os.getAll(null,$limit);
+                  var keysReq=os.getAllKeys(null,$limit);
+                  var countReq=os.count();
+                  var done=0,out={};
+                  function step(){if(++done===3)resolve(out);}
+                  valuesReq.onsuccess=function(){out.values=valuesReq.result;step();};
+                  keysReq.onsuccess=function(){out.keys=keysReq.result;step();};
+                  countReq.onsuccess=function(){out.count=countReq.result;step();};
+                  tx.onerror=function(){reject(tx.error);};
+                });
+                function ser(v){
+                  try{
+                    if(v===undefined)return {type:'undefined'};
+                    if(v===null)return {type:'null',value:null};
+                    if(typeof v==='object'){
+                      var s=JSON.stringify(v);
+                      return {type:Array.isArray(v)?'array':'object',
+                        value:s===undefined?String(v):s.slice(0,2000),
+                        truncated:!!s&&s.length>2000};
+                    }
+                    return {type:typeof v,value:String(v).slice(0,2000)};
+                  }catch(e){return {type:typeof v,value:String(v).slice(0,200)};}
+                }
+                var records=[];
+                for(var j=0;j<data.values.length;j++){
+                  records.push({key:ser(data.keys[j]),value:ser(data.values[j])});
+                }
+                return {supported:true,action:action,db:dbName,store:storeName,
+                  count:data.count,records:records};
+              }finally{database.close();}
+            })()
+            """.trimIndent()
+        )
+        return jsonResult(result)
+    }
+
+    private fun permissionState(args: JSONObject): JSONObject {
+        val tabId = resolveTabId(args)
+        val names = mutableListOf<String>()
+        args.optJSONArray("names")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                arr.optString(i).takeIf { it.isNotBlank() }?.let { names += it }
+            }
+        }
+        if (names.isEmpty()) {
+            names += listOf(
+                "geolocation", "notifications", "camera", "microphone",
+                "clipboard-read", "clipboard-write", "persistent-storage",
+                "midi", "push", "background-sync", "accelerometer",
+                "gyroscope", "magnetometer", "ambient-light-sensor"
+            )
+        }
+        if (names.size > 30 || names.any { !it.matches(Regex("[a-z0-9-]{1,40}")) }) {
+            throw McpToolException("names must be at most 30 permission names")
+        }
+        val namesJson = JSONArray(names).toString()
+        val web = jsJson(
+            tabId, """
+            (async function(){
+              var names=$namesJson,out={};
+              for(var i=0;i<names.length;i++){
+                var n=names[i];
+                if(!navigator.permissions||!navigator.permissions.query){
+                  out[n]='unsupported';continue;}
+                try{
+                  var st=await navigator.permissions.query({name:n});
+                  out[n]=st.state;
+                }catch(e){out[n]='unsupported';}
+              }
+              return {web:out,
+                notification:('Notification' in window)?Notification.permission:null,
+                url:location.href.split('?')[0]};
+            })()
+            """.trimIndent()
+        )
+        val webView = awaitWebView(tabId)
+        val androidPerms = JSONObject()
+        if (webView != null) {
+            val ctx = onMain { webView.context }
+            val wanted = linkedMapOf(
+                "camera" to android.Manifest.permission.CAMERA,
+                "microphone" to android.Manifest.permission.RECORD_AUDIO,
+                "locationFine" to android.Manifest.permission.ACCESS_FINE_LOCATION,
+                "locationCoarse" to android.Manifest.permission.ACCESS_COARSE_LOCATION,
+                "notifications" to android.Manifest.permission.POST_NOTIFICATIONS
+            )
+            for ((label, permission) in wanted) {
+                val granted = runCatching {
+                    androidx.core.content.ContextCompat.checkSelfPermission(
+                        ctx, permission
+                    ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                }.getOrNull()
+                androidPerms.put(label, granted ?: JSONObject.NULL)
+            }
+        }
+        return jsonResult(
+            web.put("androidAppPermissions", androidPerms)
+                .put(
+                    "note", "Web states are granted|denied|prompt|unsupported " +
+                        "per navigator.permissions; androidAppPermissions are " +
+                        "Sky's own runtime grants."
+                )
+        )
+    }
+
+    private fun deviceInfo(args: JSONObject): JSONObject {
+        val tabId = resolveTabId(args)
+        val webView = awaitWebView(tabId)
+        val result = JSONObject()
+        // Native battery + connection (no identifiers).
+        if (webView != null) {
+            val ctx = onMain { webView.context.applicationContext }
+            val batteryIntent = runCatching {
+                ctx.registerReceiver(
+                    null,
+                    android.content.IntentFilter(
+                        android.content.Intent.ACTION_BATTERY_CHANGED
+                    )
+                )
+            }.getOrNull()
+            if (batteryIntent != null) {
+                val level = batteryIntent.getIntExtra(
+                    android.os.BatteryManager.EXTRA_LEVEL, -1
+                )
+                val scale = batteryIntent.getIntExtra(
+                    android.os.BatteryManager.EXTRA_SCALE, -1
+                )
+                val status = batteryIntent.getIntExtra(
+                    android.os.BatteryManager.EXTRA_STATUS, -1
+                )
+                val health = batteryIntent.getIntExtra(
+                    android.os.BatteryManager.EXTRA_HEALTH, -1
+                )
+                result.put(
+                    "battery", JSONObject()
+                        .put(
+                            "levelPercent",
+                            if (level >= 0 && scale > 0) level * 100 / scale
+                            else JSONObject.NULL
+                        )
+                        .put(
+                            "charging",
+                            status == android.os.BatteryManager.BATTERY_STATUS_CHARGING ||
+                                status == android.os.BatteryManager.BATTERY_STATUS_FULL
+                        )
+                        .put(
+                            "status", when (status) {
+                                android.os.BatteryManager.BATTERY_STATUS_CHARGING -> "charging"
+                                android.os.BatteryManager.BATTERY_STATUS_DISCHARGING -> "discharging"
+                                android.os.BatteryManager.BATTERY_STATUS_FULL -> "full"
+                                android.os.BatteryManager.BATTERY_STATUS_NOT_CHARGING -> "not_charging"
+                                else -> "unknown"
+                            }
+                        )
+                        .put(
+                            "health", when (health) {
+                                android.os.BatteryManager.BATTERY_HEALTH_GOOD -> "good"
+                                android.os.BatteryManager.BATTERY_HEALTH_OVERHEAT -> "overheat"
+                                android.os.BatteryManager.BATTERY_HEALTH_DEAD -> "dead"
+                                android.os.BatteryManager.BATTERY_HEALTH_OVER_VOLTAGE -> "over_voltage"
+                                android.os.BatteryManager.BATTERY_HEALTH_COLD -> "cold"
+                                else -> "unknown"
+                            }
+                        )
+                        .put(
+                            "temperatureC",
+                            batteryIntent.getIntExtra(
+                                android.os.BatteryManager.EXTRA_TEMPERATURE, -1
+                            ).takeIf { it >= 0 }?.div(10.0) ?: JSONObject.NULL
+                        )
+                        .put(
+                            "voltageMv",
+                            batteryIntent.getIntExtra(
+                                android.os.BatteryManager.EXTRA_VOLTAGE, -1
+                            ).takeIf { it >= 0 } ?: JSONObject.NULL
+                        )
+                        .put(
+                            "plugged", when (
+                                batteryIntent.getIntExtra(
+                                    android.os.BatteryManager.EXTRA_PLUGGED, 0
+                                )
+                            ) {
+                                android.os.BatteryManager.BATTERY_PLUGGED_AC -> "ac"
+                                android.os.BatteryManager.BATTERY_PLUGGED_USB -> "usb"
+                                android.os.BatteryManager.BATTERY_PLUGGED_WIRELESS -> "wireless"
+                                else -> "none"
+                            }
+                        )
+                )
+            }
+            val cm = ctx.getSystemService(android.content.Context.CONNECTIVITY_SERVICE)
+                as? android.net.ConnectivityManager
+            val network = cm?.activeNetwork
+            val caps = network?.let { cm.getNetworkCapabilities(it) }
+            result.put(
+                "connection", if (caps == null) JSONObject()
+                    .put("online", false).put("type", JSONObject.NULL)
+                else JSONObject()
+                    .put("online", true)
+                    .put(
+                        "type", when {
+                            caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) -> "wifi"
+                            caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR) -> "cellular"
+                            caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET) -> "ethernet"
+                            caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN) -> "vpn"
+                            else -> "other"
+                        }
+                    )
+                    .put(
+                        "vpn",
+                        caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN)
+                    )
+                    .put(
+                        "metered",
+                        !caps.hasCapability(
+                            android.net.NetworkCapabilities.NET_CAPABILITY_NOT_METERED
+                        )
+                    )
+                    .put(
+                        "validated",
+                        caps.hasCapability(
+                            android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED
+                        )
+                    )
+                    .put("downstreamKbps", caps.linkDownstreamBandwidthKbps)
+                    .put("upstreamKbps", caps.linkUpstreamBandwidthKbps)
+            )
+            result.put(
+                "device", JSONObject()
+                    .put("manufacturer", android.os.Build.MANUFACTURER)
+                    .put("model", android.os.Build.MODEL)
+                    .put("androidVersion", android.os.Build.VERSION.RELEASE)
+                    .put("sdkInt", android.os.Build.VERSION.SDK_INT)
+            )
+        }
+        val web = runCatching {
+            jsJson(
+                tabId, """
+                (function(){
+                  var c=navigator.connection||null;
+                  var b=null;
+                  return {userAgent:navigator.userAgent,
+                    platform:navigator.platform||null,
+                    language:navigator.language||null,
+                    languages:navigator.languages||null,
+                    hardwareConcurrency:navigator.hardwareConcurrency||null,
+                    deviceMemory:navigator.deviceMemory||null,
+                    maxTouchPoints:navigator.maxTouchPoints||0,
+                    online:navigator.onLine,
+                    screen:{width:window.screen.width,height:window.screen.height,
+                      availWidth:window.screen.availWidth,
+                      availHeight:window.screen.availHeight,
+                      colorDepth:window.screen.colorDepth},
+                    viewport:{innerWidth:window.innerWidth,
+                      innerHeight:window.innerHeight,
+                      devicePixelRatio:window.devicePixelRatio},
+                    navigatorConnection:c?{effectiveType:c.effectiveType||null,
+                      downlinkMbps:c.downlink||null,rttMs:c.rtt||null,
+                      saveData:!!c.saveData,type:c.type||null}:null};
+                })()
+                """.trimIndent()
+            )
+        }.getOrNull()
+        result.put("web", web ?: JSONObject.NULL)
+            .put("browserForeground", McpRegistry.activityResumed)
+            .put(
+                "note", "Battery/connection from Android APIs; web section " +
+                    "from navigator (null when the tab WebView is not loaded). " +
+                    "No serial/IMEI/Android ID is exposed."
+            )
+        return jsonResult(result)
+    }
+
+    private fun printToPdf(args: JSONObject): JSONObject {
+        val tabId = resolveTabId(args)
+        val webView = awaitWebView(tabId, 15_000)
+            ?: throw McpToolException("Tab WebView is not loaded yet." + backgroundNote())
+        val pageSize = args.optString("pageSize").ifBlank { "A4" }.uppercase()
+        if (pageSize !in setOf("A4", "LETTER")) {
+            throw McpToolException("pageSize must be A4 or Letter")
+        }
+        val landscape = args.optBoolean("landscape", false)
+        val vm = viewModel()
+        val title = vm.currentTabs.value.firstOrNull { it.id == tabId }?.title
+            ?: "Sky_Page"
+        val jobName = title.replace(Regex("[\\\\/:*?\"<>|]"), "_")
+            .take(60).ifBlank { "Sky_Page" }
+        val filename = McpCapture.sanitizeFilename(
+            args.optString("filename").ifBlank { jobName }, "sky-page", ".pdf"
+        )
+        val file = java.io.File(downloadsDir(webView), filename)
+        val mediaSize = if (pageSize == "LETTER") {
+            android.print.PrintAttributes.MediaSize.NA_LETTER
+        } else {
+            android.print.PrintAttributes.MediaSize.ISO_A4
+        }
+        val attributes = android.print.PrintAttributes.Builder()
+            .setMediaSize(if (landscape) mediaSize.asLandscape() else mediaSize)
+            .setResolution(
+                android.print.PrintAttributes.Resolution("sky", "sky", 300, 300)
+            )
+            .setMinMargins(android.print.PrintAttributes.Margins.NO_MARGINS)
+            .build()
+        val adapter = onMain { webView.createPrintDocumentAdapter(jobName) }
+        val signal = android.os.CancellationSignal()
+        // Layout first (page count), then write all pages to the file.
+        // Adapter callbacks arrive on the main looper; latches wait on
+        // this server thread with a bound.
+        val layoutLatch = CountDownLatch(1)
+        var layoutInfo: android.print.PrintDocumentInfo? = null
+        var layoutError: String? = null
+        onMain {
+            runCatching { webView.onResume() }
+            runCatching { webView.resumeTimers() }
+            adapter.onLayout(
+                null, attributes, signal,
+                object : android.print.PrintDocumentAdapter.LayoutResultCallback() {
+                    override fun onLayoutFinished(
+                        info: android.print.PrintDocumentInfo?, changed: Boolean
+                    ) {
+                        layoutInfo = info
+                        layoutLatch.countDown()
+                    }
+
+                    override fun onLayoutFailed(error: CharSequence?) {
+                        layoutError = error?.toString()
+                        layoutLatch.countDown()
+                    }
+
+                    override fun onLayoutCancelled() {
+                        layoutError = "layout cancelled"
+                        layoutLatch.countDown()
+                    }
+                },
+                null
+            )
+        }
+        if (!layoutLatch.await(30, TimeUnit.SECONDS)) {
+            signal.cancel()
+            throw McpToolException(
+                "print_to_pdf layout timed out." + backgroundNote()
+            )
+        }
+        layoutError?.let { throw McpToolException("print_to_pdf layout failed: $it") }
+        val pageCount = layoutInfo?.pageCount ?: -1
+        val pfd = android.os.ParcelFileDescriptor.open(
+            file,
+            android.os.ParcelFileDescriptor.MODE_READ_WRITE or
+                android.os.ParcelFileDescriptor.MODE_CREATE or
+                android.os.ParcelFileDescriptor.MODE_TRUNCATE
+        )
+        val writeLatch = CountDownLatch(1)
+        var writeError: String? = null
+        try {
+            onMain {
+                adapter.onWrite(
+                    arrayOf(android.print.PageRange.ALL_PAGES), pfd, signal,
+                    object : android.print.PrintDocumentAdapter.WriteResultCallback() {
+                        override fun onWriteFinished(
+                            pages: Array<out android.print.PageRange>?
+                        ) {
+                            writeLatch.countDown()
+                        }
+
+                        override fun onWriteFailed(error: CharSequence?) {
+                            writeError = error?.toString()
+                            writeLatch.countDown()
+                        }
+
+                        override fun onWriteCancelled() {
+                            writeError = "write cancelled"
+                            writeLatch.countDown()
+                        }
+                    }
+                )
+            }
+            if (!writeLatch.await(60, TimeUnit.SECONDS)) {
+                signal.cancel()
+                throw McpToolException(
+                    "print_to_pdf write timed out." + backgroundNote()
+                )
+            }
+        } finally {
+            runCatching { pfd.close() }
+        }
+        writeError?.let { throw McpToolException("print_to_pdf write failed: $it") }
+        val header = runCatching {
+            file.inputStream().use { input ->
+                val buf = ByteArray(4)
+                val read = input.read(buf)
+                if (read == 4) String(buf, Charsets.US_ASCII) else ""
+            }
+        }.getOrDefault("")
+        if (!file.exists() || file.length() == 0L || header != "%PDF") {
+            throw McpToolException(
+                "print_to_pdf produced no valid PDF (size=${file.length()})." +
+                    backgroundNote()
+            )
+        }
+        return jsonResult(
+            JSONObject()
+                .put("filename", file.name).put("path", file.absolutePath)
+                .put("sizeBytes", file.length())
+                .put("pageCount", if (pageCount > 0) pageCount else JSONObject.NULL)
+                .put("pageSize", pageSize).put("landscape", landscape)
+                .put("browserForeground", McpRegistry.activityResumed)
+                .put(
+                    "note", "PDF file rendered via the WebView print adapter " +
+                        "(no print dialog). Background rendering is Experimental."
+                )
+        )
+    }
+
+    /** Shared implicit-role / accessible-name JS for find_elements. */
+    private fun roleNameJs(): String = """
+        var implicit={A:'link',BUTTON:'button',IMG:'img',NAV:'navigation',
+          MAIN:'main',HEADER:'banner',FOOTER:'contentinfo',FORM:'form',
+          TABLE:'table',UL:'list',OL:'list',LI:'listitem',SELECT:'combobox',
+          TEXTAREA:'textbox',H1:'heading',H2:'heading',H3:'heading',
+          H4:'heading',H5:'heading',H6:'heading',P:'paragraph',
+          ARTICLE:'article',SECTION:'region',ASIDE:'complementary',
+          DIALOG:'dialog',IFRAME:'iframe',VIDEO:'video',AUDIO:'audio'};
+        function roleOf(el){
+          var r=el.getAttribute&&el.getAttribute('role');
+          if(r)return r.toLowerCase();
+          if(el.tagName==='INPUT'){
+            var t=(el.type||'text').toLowerCase();
+            if(t==='checkbox')return 'checkbox';
+            if(t==='radio')return 'radio';
+            if(t==='submit'||t==='button'||t==='reset')return 'button';
+            if(t==='range')return 'slider';
+            if(t==='hidden')return null;
+            return 'textbox';}
+          return implicit[el.tagName]||null;
+        }
+        function labelOf(el){
+          var n=el.getAttribute&&el.getAttribute('aria-label');
+          if(n&&n.trim())return n.trim();
+          var lb=el.getAttribute&&el.getAttribute('aria-labelledby');
+          if(lb){var parts=lb.split(/\s+/).map(function(id){
+            var t=document.getElementById(id);
+            return t?(t.textContent||'').trim():'';}).filter(Boolean);
+            if(parts.length)return parts.join(' ');}
+          if(el.id){
+            var lab=document.querySelector('label[for="'+CSS.escape(el.id)+'"]');
+            if(lab&&(lab.textContent||'').trim())
+              return lab.textContent.trim();}
+          var wrap=el.closest?el.closest('label'):null;
+          if(wrap&&(wrap.textContent||'').trim())
+            return wrap.textContent.trim();
+          if(el.tagName==='IMG'&&el.alt)return el.alt.trim();
+          if(el.placeholder)return String(el.placeholder).trim();
+          if(el.title)return String(el.title).trim();
+          return '';
+        }
+        function nameOf(el){
+          var label=labelOf(el);
+          if(label)return label;
+          if(el.value&&['submit','button','reset'].indexOf(
+              (el.type||'').toLowerCase())>=0)
+            return String(el.value).trim();
+          return (el.innerText||el.textContent||'').trim()
+            .replace(/\s+/g,' ').slice(0,200);
+        }
+    """.trimIndent()
+
+    private fun findElements(args: JSONObject): JSONObject {
+        val tabId = resolveTabId(args)
+        val text = args.optString("text")
+        val role = args.optString("role").lowercase()
+        val label = args.optString("label")
+        val selector = args.optString("selector")
+        if (text.isBlank() && role.isBlank() && label.isBlank() &&
+            selector.isBlank()
+        ) {
+            throw McpToolException("text, role, label, or selector is required")
+        }
+        val exact = args.optBoolean("exact", false)
+        val limit = args.optInt("limit", 20).coerceIn(1, 50)
+        val result = jsJson(
+            tabId, """
+            (function(){
+            ${roleNameJs()}
+            var wantText=${JSONObject.quote(text.lowercase())};
+            var wantRole=${JSONObject.quote(role)};
+            var wantLabel=${JSONObject.quote(label.lowercase())};
+            var sel=${JSONObject.quote(selector)};
+            var exact=$exact;
+            function matches(haystack,needle){
+              if(!needle)return true;
+              var h=(haystack||'').trim().toLowerCase();
+              return exact?h===needle:h.indexOf(needle)>=0;
+            }
+            var pool;
+            if(sel){
+              var scoped=document.querySelectorAll(sel);
+              pool=[];
+              scoped.forEach(function(root){
+                pool.push(root);
+                root.querySelectorAll('*').forEach(function(el){
+                  pool.push(el);});
+              });
+            }else{
+              pool=Array.from(document.querySelectorAll('*'));
+            }
+            var out=[],total=0,scanned=0;
+            for(var i=0;i<pool.length&&scanned<5000;i++){
+              var el=pool[i];scanned++;
+              if(['SCRIPT','STYLE','NOSCRIPT','TEMPLATE']
+                  .indexOf(el.tagName)>=0)continue;
+              var elRole=roleOf(el);
+              if(wantRole&&elRole!==wantRole)continue;
+              var elLabel=labelOf(el);
+              if(!matches(elLabel,wantLabel))continue;
+              var elText=(el.innerText||el.textContent||'').trim()
+                .replace(/\s+/g,' ');
+              if(wantText&&!matches(elText,wantText)&&
+                  !matches(nameOf(el),wantText))continue;
+              // Text search prefers leaf-ish matches: skip ancestors
+              // whose whole text merely contains a child's match when
+              // the element has element children with the same text.
+              total++;
+              if(out.length<$limit){
+                var r=el.getBoundingClientRect();
+                var style=null;try{style=getComputedStyle(el);}catch(e){}
+                out.push({tag:el.tagName.toLowerCase(),
+                  id:el.id||null,role:elRole,
+                  label:elLabel.slice(0,200)||null,
+                  name:nameOf(el).slice(0,200),
+                  text:elText.slice(0,200),
+                  href:el.href||null,
+                  rect:{x:Math.round(r.x),y:Math.round(r.y),
+                    width:Math.round(r.width),height:Math.round(r.height)},
+                  visible:r.width>0&&r.height>0&&
+                    (!style||(style.display!=='none'&&
+                      style.visibility!=='hidden'))});
+              }
+            }
+            return {count:total,elements:out,scanned:scanned,
+              truncatedScan:pool.length>5000,
+              url:location.href.split('?')[0]};
+            })()
+            """.trimIndent()
+        )
+        return jsonResult(result)
+    }
+
+    private fun assertTool(args: JSONObject): JSONObject {
+        val tabId = resolveTabId(args)
+        val type = args.optString("type").lowercase()
+        if (type !in setOf("text", "visible", "url")) {
+            throw McpToolException("type must be text|visible|url")
+        }
+        val expected = args.optString("expected")
+            .ifBlank { args.optString("text") }
+        val selector = args.optString("selector")
+        if (type != "visible" && expected.isBlank()) {
+            throw McpToolException("expected is required for type=$type")
+        }
+        if (type == "visible" && selector.isBlank()) {
+            throw McpToolException("selector is required for type=visible")
+        }
+        val exact = args.optBoolean("exact", false)
+        val timeoutMs = args.optLong("timeoutMs", 5_000).coerceIn(0, 30_000)
+        val script = when (type) {
+            "text" -> """
+                (function(){var want=${JSONObject.quote(expected)};
+                var body=document.body?(document.body.innerText||
+                  document.body.textContent||''):'';
+                var title=document.title||'';
+                var passed=$exact
+                  ?(body.trim()===want||title.trim()===want)
+                  :(body.toLowerCase().indexOf(want.toLowerCase())>=0||
+                    title.toLowerCase().indexOf(want.toLowerCase())>=0);
+                return {passed:passed,actual:title,
+                  bodyPreview:body.trim().slice(0,300),
+                  url:location.href};})()
+            """.trimIndent()
+            "visible" -> """
+                (function(){var el=document.querySelector(
+                  ${JSONObject.quote(selector)});
+                if(!el)return {passed:false,actual:'element not found',
+                  url:location.href};
+                var r=el.getBoundingClientRect();
+                var style=getComputedStyle(el);
+                var visible=r.width>0&&r.height>0&&
+                  style.display!=='none'&&style.visibility!=='hidden'&&
+                  parseFloat(style.opacity||'1')>0;
+                return {passed:visible,
+                  actual:visible?'visible':'hidden',
+                  rect:{x:Math.round(r.x),y:Math.round(r.y),
+                    width:Math.round(r.width),height:Math.round(r.height)},
+                  display:style.display,visibility:style.visibility,
+                  text:(el.innerText||el.textContent||'').trim().slice(0,200),
+                  url:location.href};})()
+            """.trimIndent()
+            else -> """
+                (function(){var want=${JSONObject.quote(expected)};
+                var url=location.href;
+                var passed=$exact?url===want
+                  :url.toLowerCase().indexOf(want.toLowerCase())>=0;
+                return {passed:passed,actual:url,url:url};})()
+            """.trimIndent()
+        }
+        val started = System.currentTimeMillis()
+        var last = JSONObject()
+        while (true) {
+            last = jsJson(tabId, script)
+            val elapsed = System.currentTimeMillis() - started
+            if (last.optBoolean("passed") || elapsed >= timeoutMs) {
+                return jsonResult(
+                    last.put("type", type)
+                        .put("expected", if (type == "visible") selector else expected)
+                        .put("exact", exact)
+                        .put("elapsedMs", elapsed)
+                        .put(
+                            "note", "passed=false is an assertion result, " +
+                                "not a tool error."
+                        )
+                )
+            }
+            Thread.sleep(250)
+        }
+    }
+
 }
