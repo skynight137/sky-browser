@@ -1685,7 +1685,8 @@ fun WebViewContainer(
                                     if (intercept != null) {
                                         com.sky.browser.mcp.McpPageLog.recordNetwork(
                                             tabId, request.method ?: "GET", uri.toString(),
-                                            request.isForMainFrame, intercept.statusCode >= 400
+                                            request.isForMainFrame, intercept.statusCode >= 400,
+                                            request.requestHeaders, intercept.statusCode
                                         )
                                         return intercept
                                     }
@@ -1703,7 +1704,11 @@ fun WebViewContainer(
                                 if (!isPrivate) {
                                     com.sky.browser.mcp.McpPageLog.recordNetwork(
                                         tabId, request.method ?: "GET", uri.toString(),
-                                        request.isForMainFrame, blocked
+                                        request.isForMainFrame, blocked,
+                                        request.requestHeaders,
+                                        // Blocked = Sky's empty 200 response;
+                                        // passthrough status is unknown (null).
+                                        if (blocked) 200 else null
                                     )
                                 }
                                 if (blocked) {
@@ -1818,6 +1823,18 @@ fun WebViewContainer(
                                         ?.let { script ->
                                             runCatching { view.evaluateJavascript(script, null) }
                                         }
+                                    // websocket_log capture: hook installed
+                                    // per navigation while MCP is enabled
+                                    // (read gate = cookies opt-in in the
+                                    // tool; payload previews capped).
+                                    if (com.sky.browser.mcp.McpSettings.state.value.enabled) {
+                                        runCatching {
+                                            view.evaluateJavascript(
+                                                com.sky.browser.mcp.McpCapture
+                                                    .webSocketHookScript(), null
+                                            )
+                                        }
+                                    }
                                 }
                                 UserScriptManager.updatePageUrl(view, url)
                                 // Fallback for WebViews without document-start

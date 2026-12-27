@@ -17,11 +17,18 @@ object McpPageLog {
 
     data class NetworkEntry(
         val atMs: Long, val method: String, val url: String,
-        val mainFrame: Boolean, val blocked: Boolean
+        val mainFrame: Boolean, val blocked: Boolean,
+        // Sanitised request headers (credential headers dropped) and
+        // the response status when Sky itself produced it (blocked /
+        // mocked). Passthrough status is unknown to WebView: null,
+        // never estimated. Both feed har_export.
+        val requestHeaders: Map<String, String> = emptyMap(),
+        val status: Int? = null
     ) {
         fun toJson() = JSONObject()
             .put("atMs", atMs).put("method", method).put("url", url)
             .put("mainFrame", mainFrame).put("blocked", blocked)
+            .put("status", status ?: JSONObject.NULL)
     }
 
     data class ConsoleEntry(
@@ -44,10 +51,15 @@ object McpPageLog {
         }
     }
 
-    fun recordNetwork(tabId: String, method: String, url: String, mainFrame: Boolean, blocked: Boolean) {
+    fun recordNetwork(
+        tabId: String, method: String, url: String, mainFrame: Boolean,
+        blocked: Boolean, requestHeaders: Map<String, String>? = null,
+        status: Int? = null
+    ) {
         if (!McpSettings.state.value.enabled) return
         push(network, tabId, NetworkEntry(
-            System.currentTimeMillis(), method, stripQuery(url), mainFrame, blocked
+            System.currentTimeMillis(), method, stripQuery(url), mainFrame,
+            blocked, McpCapture.sanitizeHeaders(requestHeaders), status
         ))
     }
 
@@ -57,6 +69,12 @@ object McpPageLog {
             System.currentTimeMillis(), level,
             message.take(MAX_MESSAGE_CHARS), McpLog.domainOf(source ?: ""), line
         ))
+    }
+
+    /** Raw entries for har_export (headers/status included). */
+    fun networkEntries(tabId: String, limit: Int): List<NetworkEntry> {
+        val deque = network[tabId] ?: return emptyList()
+        return synchronized(deque) { deque.toList() }.takeLast(limit)
     }
 
     fun networkJson(tabId: String, limit: Int): JSONArray {
