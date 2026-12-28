@@ -201,6 +201,8 @@ class BrowserRepository(
         blockThirdPartyCookies: Boolean = true,
         backgroundPlayEnabled: Boolean = true,
         webRtcProtectionEnabled: Boolean = true,
+        antiFingerprintingEnabled: Boolean = true,
+        authCompatExceptionsEnabled: Boolean = true,
         proxyUrl: String = "",
         requireDeviceAuth: Boolean = false
     ): BrowserProfile = withContext(Dispatchers.IO) {
@@ -217,6 +219,8 @@ class BrowserRepository(
             backgroundPlayEnabled = backgroundPlayEnabled,
             fingerprintSeed = generateFingerprintSeed(),
             webRtcProtectionEnabled = webRtcProtectionEnabled,
+            antiFingerprintingEnabled = antiFingerprintingEnabled,
+            authCompatExceptionsEnabled = authCompatExceptionsEnabled,
             proxyUrl = proxyUrl.trim(),
             requireDeviceAuth = requireDeviceAuth
         )
