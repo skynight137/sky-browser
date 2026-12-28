@@ -41,7 +41,7 @@ and token.
 
 ## Tools
 
-95 tools: `list_tabs`, `open_tab`, `close_tab`, `navigate`, `reload`, `back`,
+112 tools: `list_tabs`, `open_tab`, `close_tab`, `navigate`, `reload`, `back`,
 `forward`, `get_page_text`, `get_html`, `screenshot` (PNG, downscaled,
 size-capped), `evaluate_js`, `list_profiles`, `switch_profile`,
 `get_cookies`, `set_cookies`, `activate_tab`, `click`, `type_text`, `scroll`,
@@ -62,7 +62,11 @@ size-capped), `evaluate_js`, `list_profiles`, `switch_profile`,
 `device_info`, `print_to_pdf`, `find_elements`, `assert`, `trace`,
 `coverage`, `memory_snapshot`, `cpu_throttle`, `network_throttle`,
 `offline_mode`, `clear_all_data`, `export_profile`, `import_profile`,
-`tab_group`, `reading_list`, `share_page`, `voice_search`, `qr_scan`.
+`tab_group`, `reading_list`, `share_page`, `voice_search`, `qr_scan`,
+`extract_links`, `extract_images`, `extract_tables`, `extract_metadata`,
+`form_fill`, `swipe`, `zoom`, `media_control`, `download_manage`,
+`tab_duplicate`, `selection`, `http_request`, `ssl_info`, `create_profile`,
+`delete_profile`, `rename_profile`, `clone_profile`.
 
 Interaction/config tools (`click`, `type_text`, `upload_file`, `press_key`,
 `hover`, `drag`, `select_option`, `set_checked`, `set_attribute`,
@@ -70,7 +74,11 @@ Interaction/config tools (`click`, `type_text`, `upload_file`, `press_key`,
 `intercept_request`, `emulate_device`, `set_geolocation`, `set_timezone`,
 `get_clipboard`, `set_clipboard`, `dialog_handle`, `cpu_throttle`, `network_throttle`, `offline_mode`,
 `clear_all_data`, `export_profile`, `import_profile`, `tab_group`,
-`reading_list` mutations, `share_page`, `voice_search`, `qr_scan`) can mutate
+`reading_list` mutations, `share_page`, `voice_search`, `qr_scan`,
+`form_fill`, `swipe`, `zoom` changes, `media_control` actions,
+`download_manage` mutations, `tab_duplicate`, `selection` mutations,
+`http_request`, `create_profile`, `delete_profile`, `rename_profile`,
+`clone_profile`) can mutate
 pages/profile, so they share the `evaluate_js` opt-in. Storage tools share
 the cookies opt-in (session data). `block_domain` refuses every request to
 the domain/subdomains for the current profile. `translate` sends the page
@@ -187,6 +195,34 @@ ZXing from the current tab capture (`page`, background capture stays
 Experimental), a base64 image (`image`), or a system-camera photo
 (`camera`, foreground, user captures); `status` reports camera
 permission. Nothing is uploaded for decoding.
+
+Batch-6 notes (honest limits): `extract_links`/`extract_images`/
+`extract_tables`/`extract_metadata`/`selection` get/`ssl_info` are
+read-only page tools. `form_fill` fills by name/id/selector map in one
+call and never fills or echoes password fields. `swipe` dispatches
+synthetic touch events plus the equivalent scroll (native fling physics
+are not reproduced). `zoom` is WebView text zoom (percent 25..500); the
+layout viewport width does not change. `media_control` play can be
+refused by autoplay policy, especially backgrounded — the refusal is
+reported as `playError`, never faked. `download_manage` pause/resume
+report `supported:false` (Android DownloadManager has no public pause
+API); cancel/delete remove the record and owned file, same as the app
+UI. `tab_duplicate` opens the same URL in a new tab; scroll/form state
+is not copied. `http_request` runs directly from the device, not
+through the WebView: no profile cookies/proxy/fingerprint are applied,
+`Cookie`/`Host`/`Content-Length` request headers are refused, and
+`Set-Cookie` response values are redacted to names only. `ssl_info`
+reports the main-frame certificate WebView exposes (issuer, subject,
+validity); chain, cipher suite and TLS version are unavailable.
+Profile tools: `create_profile`/`rename_profile`/`clone_profile`
+validate names (1..80 chars, no control characters; duplicates allowed,
+ids are identity). `delete_profile` requires `confirm=true` and refuses
+the active profile, a device-auth locked profile, the protected
+default profile, and the last remaining profile. `clone_profile` rides
+the export/import redaction: cookies, fingerprint seed, lock and proxy
+credentials are never cloned; the clone gets a fresh seed and empty
+cookies/storage. A newly created/cloned profile outside an explicit MCP
+scope allowlist is reported `switched:false` instead of bypassing scope.
 
 Cookie fidelity: `get_cookies` reads the profile's native CookieManager, so it
 includes HttpOnly `name=value` pairs page JS cannot see. Android does not
