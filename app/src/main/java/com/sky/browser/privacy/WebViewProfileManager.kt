@@ -64,6 +64,13 @@ object WebViewProfileManager {
      */
     private enum class StartupCleanupState { IDLE, PENDING, RUNNING, DONE }
 
+    // CookieManager per profile, resolved on the UI thread (ProfileStore
+    // is @UiThread-only) and cached so background callers such as
+    // shouldInterceptRequest never touch the profile API off-thread
+    // (dev-53 crash: IllegalStateException Must be called on UI thread).
+    private val cookieManagerCache =
+        java.util.concurrent.ConcurrentHashMap<String, CookieManager>()
+
     private val startupCleanupLock = Any()
     @Volatile private var startupCleanupState = StartupCleanupState.IDLE
     private var startupCleanupContext: java.lang.ref.WeakReference<Context>? = null
@@ -227,7 +234,10 @@ object WebViewProfileManager {
      * default profile. Falls back to the process-wide CookieManager when isolation is
      * unavailable.
      */
-    fun configureCookies(webView: WebView, profileId: String, blockThirdPartyCookies: Boolean) {
+    fun configureCookies(
+        webView: WebView, profileId: String, blockThirdPartyCookies: Boolean
+    ): CookieManager {
+        var resolved: CookieManager? = null
         try {
             // Ask the WebView which profile it actually has. If setProfile failed and the
             // WebView fell back to the default profile, this still configures the jar that
@@ -238,13 +248,20 @@ object WebViewProfileManager {
             } else {
                 CookieManager.getInstance()
             }
+            resolved = manager
+            cookieManagerCache[profileId] = manager
             manager.setAcceptCookie(true)
             manager.setAcceptThirdPartyCookies(webView, !blockThirdPartyCookies)
             manager.flush()
         } catch (t: Throwable) {
             android.util.Log.w("SkyProfiles", "Unable to configure cookies for $profileId", t)
         }
+        return resolved ?: CookieManager.getInstance()
     }
+
+    /** Cached manager for background threads; null if never resolved on UI. */
+    fun cachedCookieManagerFor(profileId: String): CookieManager? =
+        cookieManagerCache[profileId]
 
     fun cookieForUrl(profileId: String, url: String): String? {
         return try {
@@ -434,18 +451,30 @@ object WebViewProfileManager {
         }
     }
 
-    /** CookieManager bound to [profileId]'s isolated storage (default profile = process-wide). */
+    /**
+     * CookieManager bound to [profileId]'s isolated storage (default
+     * profile = process-wide). ProfileStore is @UiThread-only: off the
+     * UI thread this returns the manager cached when the profile's
+     * WebView was created, never resolving a profile on a background
+     * thread (dev-53 crash from shouldInterceptRequest). Uncached
+     * background calls fall back to the process-wide manager instead
+     * of crashing; intercept paths use [cachedCookieManagerFor] and
+     * skip re-issue when null so cookies never cross profiles.
+     */
     fun cookieManagerFor(profileId: String): CookieManager {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            return cookieManagerCache[profileId] ?: CookieManager.getInstance()
+        }
         // Reading/writing a jar the startup cleanup affects must not race it:
         // e.g. last-run private cookies must be gone before they can be read.
         ensureStartupCleanupBeforeUse(null, profileId)
         if (isDefaultProfile(profileId) || !WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
-            return CookieManager.getInstance()
+            return CookieManager.getInstance().also { cookieManagerCache[profileId] = it }
         }
         val name = profileNameFor(profileId)
         val store = ProfileStore.getInstance()
         val profile = store.getProfile(name) ?: store.getOrCreateProfile(name)
-        return profile.cookieManager
+        return profile.cookieManager.also { cookieManagerCache[profileId] = it }
     }
 
     private fun clearProfileObject(profile: Profile) {
