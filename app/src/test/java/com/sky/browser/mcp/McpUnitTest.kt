@@ -55,7 +55,7 @@ class McpUnitTest {
             ),
             names
         )
-        assertEquals(112, names.size)
+        assertEquals(114, names.size)
     }
 
     @Test
