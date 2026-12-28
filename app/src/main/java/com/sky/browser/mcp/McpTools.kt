@@ -5642,20 +5642,38 @@ object McpTools {
               setValue(el,String(v));
               results[key]={ok:true,
                 value:String(el.value||'').slice(0,100)};filled++;});
-            var submitted=false;
-            if($submit){var form=scope.tagName==='FORM'?scope
-                :(scope.querySelector?scope.querySelector('form'):null);
-              if(form){
-                // requestSubmit can throw Illegal invocation in
-                // WebView for some forms; fall back to submit().
-                try{if(form.requestSubmit)form.requestSubmit();
-                  else form.submit();}
-                catch(e){try{form.submit();}catch(e2){}}
-                submitted=true;}}
-            return {filled:filled,results:results,submitted:submitted};})()
+            var form=scope.tagName==='FORM'?scope
+              :(scope.querySelector?scope.querySelector('form'):null);
+            return {filled:filled,results:results,submitted:false,
+              formFound:!!form};})()
         """.trimIndent())
         if (result.has("error")) {
             throw McpToolException("form_fill failed: ${result.optString("error")}")
+        }
+        if (submit && result.optBoolean("formFound")) {
+            // Submit in a separate JS call after the fill result is
+            // delivered: submitting inside the fill script navigates
+            // mid-evaluation and the bridge result dies with
+            // "Illegal invocation" on the unloading page.
+            val formExpr = if (formSelector.isBlank()) {
+                "document.querySelector('form')"
+            } else {
+                "document.querySelector(${JSONObject.quote(formSelector)})"
+            }
+            runCatching {
+                runJs(tabId, """
+                    (function(){var form=$formExpr;
+                    if(!form)return false;
+                    if(form.tagName!=='FORM')
+                      form=form.querySelector('form');
+                    if(!form)return false;
+                    try{if(form.requestSubmit)form.requestSubmit();
+                      else form.submit();}
+                    catch(e){try{form.submit();}catch(e2){}}
+                    return true;})()
+                """.trimIndent())
+            }
+            result.put("submitted", true)
         }
         return jsonResult(result)
     }
