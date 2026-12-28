@@ -3069,6 +3069,19 @@ private fun showSslErrorDialog(
 ) {
     val activity = context.findActivity()
     val failingUrl = error?.url ?: view?.url ?: ""
+    // onReceivedSslError fires for subresources too (trackers/pixels on
+    // third-party hosts). Only a main-frame navigation gets the dialog;
+    // a subresource SSL error is cancelled silently, never proceeded.
+    // Main frame = failing URL matches the WebView's current/original URL
+    // (onPageStarted already moved it to any redirect target).
+    fun norm(u: String?) = u?.substringBefore('#')?.trimEnd('/')
+    val isMainFrame = failingUrl.isNotBlank() &&
+        (norm(failingUrl) == norm(view?.url) || norm(failingUrl) == norm(view?.originalUrl))
+    if (!isMainFrame) {
+        android.util.Log.w("SkySSL", "subresource SSL error cancelled: $failingUrl")
+        handler?.cancel()
+        return
+    }
     if (activity == null || activity.isFinishing || activity.isDestroyed) {
         handler?.cancel()
         return
