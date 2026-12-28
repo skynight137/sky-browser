@@ -1594,7 +1594,9 @@ object McpTools {
                 url = url, userAgent = "", contentDisposition = "",
                 mimetype = "", contentLength = -1,
                 originatingTabId = tabId.ifBlank { null },
-                originatingProfileId = profileId, isPrivateOrigin = false
+                originatingProfileId = profileId, isPrivateOrigin = false,
+                // Explicit operator action: no confirm-download prompt.
+                requireConfirmation = false
             )
         }
         return jsonResult(JSONObject()

@@ -129,7 +129,7 @@ Cookie and site-storage isolation requires WebView 122+. On older WebView versio
 - 🔎 **In-Page Find & Highlight**: Live text search within web pages featuring match indicators and jump navigation.
 - 📜 **User Scripts**: Tampermonkey-style userscripts (install by URL with a permission review, or write your own) with `GM_*`/`GM.*` APIs, menu commands, and a native `GM_cookie` API.
 - 💾 **Local-Only Persistence**: Fast Room database with SQLite for bookmarks and history. Zero cloud sync or telemetry.
-- ⬇️ **Native Download Manager**: Integrated download handler with file opening, progress tracking, and clean directory management.
+- ⬇️ **Native Download Manager**: Integrated download handler with file opening, progress tracking, and clean directory management. **Confirm Downloads** (Settings → Downloads & External Tools, default on) asks first with file name, size and source for page-initiated downloads (built-in or external provider, data/blob, context-menu image); off = direct download. MCP `download` and grant-gated GM_download are explicit actions and bypass the prompt.
 - 🔗 **External App Link Control**: Settings → Downloads & External Tools → **Open Links in External Apps** (default on). On, `tel:`/`mailto:`/`market:`/`intent://` and app-scheme links open in their app immediately; off, Sky holds the link in its own prompt first — open externally anyway, open the intent's web fallback in Sky, copy the link, or stay. The long-press "Open in external app" action is held the same way; plain http(s) navigation is never held.
 
 ---

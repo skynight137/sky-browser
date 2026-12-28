@@ -51,3 +51,13 @@ Latest release.
   (114 tools, evaluate_js + cookies opt-ins).
 - [ ] Emulator round-trip: cookie set → export → import new
   profile → cookie back; wrong password fails cleanly.
+
+## Item 4 — confirm download toggle (default confirm)
+
+- [x] Settings → Downloads & External Tools → Confirm Downloads,
+  default ON; prompt shows name/size/source/type/provider.
+- [x] Covers http(s) built-in + external provider, data:, blob:,
+  context-menu image; Cancel downloads nothing.
+- [x] OFF = direct. MCP download + grant-gated GM_download bypass
+  (explicit operator/script action, documented).
+- [ ] Emulator e2e: confirm ON dialog + Cancel/Confirm; OFF direct.

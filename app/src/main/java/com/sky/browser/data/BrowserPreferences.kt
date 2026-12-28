@@ -36,6 +36,7 @@ class BrowserPreferences(context: Context) {
         private const val KEY_READER_FONT_SIZE = "pref_reader_font_size"
         private const val KEY_READER_IS_SERIF = "pref_reader_is_serif"
         private const val KEY_OPEN_EXTERNAL_APP = "pref_open_external_app_enabled"
+        private const val KEY_CONFIRM_DOWNLOAD = "pref_confirm_download_enabled"
     }
 
     fun getTotalBlockedCount(): Long {
@@ -250,6 +251,17 @@ class BrowserPreferences(context: Context) {
 
     fun setOpenExternalAppEnabled(enabled: Boolean) {
         prefs.edit { putBoolean(KEY_OPEN_EXTERNAL_APP, enabled) }
+    }
+
+    /**
+     * Confirm before page-initiated downloads, default ON: name/size/
+     * source prompt first. OFF = direct download.
+     */
+    fun isConfirmDownloadEnabled(): Boolean =
+        prefs.getBoolean(KEY_CONFIRM_DOWNLOAD, true)
+
+    fun setConfirmDownloadEnabled(enabled: Boolean) {
+        prefs.edit { putBoolean(KEY_CONFIRM_DOWNLOAD, enabled) }
     }
 }
 
