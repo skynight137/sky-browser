@@ -184,7 +184,7 @@ class BrowserPreferences(context: Context) {
     }
 
     fun isSendPrivacySignalsEnabled(): Boolean {
-        return prefs.getBoolean(KEY_SEND_PRIVACY_SIGNALS, true)
+        return prefs.getBoolean(KEY_SEND_PRIVACY_SIGNALS, false)
     }
 
     fun setSendPrivacySignalsEnabled(enabled: Boolean) {

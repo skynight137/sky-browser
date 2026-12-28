@@ -254,7 +254,31 @@ fun ProfileManagerDialog(
                                     )
                                 }
 
-                                if (profile.id != "default_personal") {
+                                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            "Hardware noise (experimental)",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                        Text(
+                            "Seeded canvas/WebGL/audio perturbation for per-profile " +
+                                "hash isolation. Off by default: checkers flag noise " +
+                                "as masking and a spoofed GPU contradicts real limits",
+                            fontSize = 10.5.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = hardwareNoiseEnabled,
+                        onCheckedChange = { hardwareNoiseEnabled = it }
+                    )
+                }
+
+                if (profile.id != "default_personal") {
                                     IconButton(
                                         onClick = { profileToDelete = profile },
                                         modifier = Modifier.size(32.dp)
@@ -375,6 +399,7 @@ fun EditProfileFingerprintDialog(
     var authCompatExceptionsEnabled by remember {
         mutableStateOf(profile.authCompatExceptionsEnabled)
     }
+    var hardwareNoiseEnabled by remember { mutableStateOf(profile.hardwareNoiseEnabled) }
     var proxyUrl by remember { mutableStateOf(profile.proxyUrl) }
     var requireDeviceAuth by remember { mutableStateOf(profile.requireDeviceAuth) }
     var currentSeed by remember(profile.fingerprintSeed) { mutableStateOf(profile.fingerprintSeed) }
@@ -702,7 +727,7 @@ fun EditProfileFingerprintDialog(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    FingerprintPreset.entries.forEach { preset ->
+                    FingerprintPreset.selectable.forEach { preset ->
                         val isSelected = selectedPreset == preset
                         Surface(
                             shape = RoundedCornerShape(12.dp),
@@ -786,6 +811,7 @@ fun EditProfileFingerprintDialog(
                             webRtcProtectionEnabled = webRtcProtectionEnabled,
                             antiFingerprintingEnabled = antiFingerprintingEnabled,
                             authCompatExceptionsEnabled = authCompatExceptionsEnabled,
+                            hardwareNoiseEnabled = hardwareNoiseEnabled,
                             proxyUrl = proxyUrl.trim(),
                             requireDeviceAuth = requireDeviceAuth
                         )
@@ -963,7 +989,7 @@ fun CreateProfileDialog(
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    FingerprintPreset.entries.forEach { preset ->
+                    FingerprintPreset.selectable.forEach { preset ->
                         val isSelected = selectedPreset == preset
                         Surface(
                             shape = RoundedCornerShape(10.dp),

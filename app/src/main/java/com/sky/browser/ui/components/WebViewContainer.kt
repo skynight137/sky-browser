@@ -75,9 +75,12 @@ internal fun desktopUserAgent(defaultUserAgent: String?): String {
 internal fun privacySignalHeaders(
     enabled: Boolean,
     url: String,
-    authCompatExceptions: Boolean = true
+    authCompatExceptions: Boolean = true,
+    antiFingerprintingEnabled: Boolean = true
 ): Map<String, String> {
-    if (!enabled) return emptyMap()
+    // Anti-fingerprinting OFF = fully clean surface: no GPC/DNT headers
+    // even when the privacy-signals setting is on.
+    if (!enabled || !antiFingerprintingEnabled) return emptyMap()
     // Auth/bot-check hosts get no Sec-GPC/DNT either: the headers are
     // part of the fingerprint those flows score.
     if (authCompatExceptions &&
@@ -115,7 +118,8 @@ internal data class DocumentStartConfig(
     val whitelistedDomains: Set<String>,
     val blockThirdPartyCookies: Boolean,
     val antiFingerprintingEnabled: Boolean = true,
-    val authCompatExceptionsEnabled: Boolean = true
+    val authCompatExceptionsEnabled: Boolean = true,
+    val hardwareNoiseEnabled: Boolean = false
 )
 
 /**
@@ -169,6 +173,7 @@ internal fun documentStartChangeRequiresReload(
         return true
     }
     if (previous.antiFingerprintingEnabled != current.antiFingerprintingEnabled) return true
+    if (previous.hardwareNoiseEnabled != current.hardwareNoiseEnabled) return true
     if (previous.authCompatExceptionsEnabled != current.authCompatExceptionsEnabled) return true
     if (previous.adBlockEnabled != current.adBlockEnabled) return true
     if (previous.sendPrivacySignals != current.sendPrivacySignals) return true
@@ -406,7 +411,8 @@ private fun installDocumentStartScripts(
     isDesktopMode: Boolean = false,
     whitelistedDomains: Set<String> = emptySet(),
     antiFingerprintingEnabled: Boolean = true,
-    authCompatExceptionsEnabled: Boolean = true
+    authCompatExceptionsEnabled: Boolean = true,
+    hardwareNoiseEnabled: Boolean = false
 ) {
     val oldHandlers = documentStartHandlers[webView]?.toList().orEmpty()
     if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
@@ -414,6 +420,9 @@ private fun installDocumentStartScripts(
         return
     }
     val scripts = mutableListOf<Pair<String, Set<String>>>()
+    // Bridge globals stay non-enumerable on every host (auth-compat
+    // hosts delete them entirely via the script below).
+    scripts += FingerprintScriptGenerator.generateBridgeHidingScript() to setOf("*")
     if (adBlockEnabled && !isYouTubeWhitelisted(whitelistedDomains)) {
         scripts += YouTubeAdBlocker.getYouTubeAdBlockScript() to YOUTUBE_SCRIPT_ORIGINS
     }
@@ -424,12 +433,12 @@ private fun installDocumentStartScripts(
     if (backgroundPlayEnabled) {
         scripts += FingerprintScriptGenerator.generateBackgroundPlayShimScript() to MEDIA_SCRIPT_ORIGINS
     }
-    if (sendPrivacySignals) {
+    if (sendPrivacySignals && antiFingerprintingEnabled) {
         scripts += FingerprintScriptGenerator.generatePrivacySignalsScript(
             authCompatExceptionsEnabled
         ) to setOf("*")
     }
-    if (hideCookieBanners) {
+    if (hideCookieBanners && antiFingerprintingEnabled) {
         scripts += FingerprintScriptGenerator.generateCookieBannerHiderScript(
             authCompatExceptionsEnabled
         ) to setOf("*")
@@ -460,7 +469,7 @@ private fun installDocumentStartScripts(
         scripts += FingerprintScriptGenerator.generateInjectionScript(
             preset = effectivePreset,
             customUserAgent = customUserAgent,
-            enableCanvasNoise = true,
+            enableCanvasNoise = hardwareNoiseEnabled,
             fingerprintSeed = fingerprintSeed,
             enableWebRtcProtection = webRtcProtectionEnabled,
             spoofNavigatorIdentity = shouldSpoofNavigator,
@@ -1017,6 +1026,11 @@ fun WebViewContainer(
     } else {
         currentProfile?.authCompatExceptionsEnabled ?: true
     }
+    val effectiveHardwareNoise = if (isPrivate) {
+        false
+    } else {
+        currentProfile?.hardwareNoiseEnabled ?: false
+    }
 
     val activeSearchEngine = viewModel.searchEngine.collectAsState().value
     val currentSearchEngine by rememberUpdatedState(activeSearchEngine)
@@ -1036,6 +1050,7 @@ fun WebViewContainer(
     val currentWebRtcProtection by rememberUpdatedState(effectiveWebRtcProtection)
     val currentAntiFingerprinting by rememberUpdatedState(effectiveAntiFingerprinting)
     val currentAuthCompatExceptions by rememberUpdatedState(effectiveAuthCompatExceptions)
+    val currentHardwareNoise by rememberUpdatedState(effectiveHardwareNoise)
     val currentEffectiveProfileId by rememberUpdatedState(effectiveProfileId)
     val currentIsPrivate by rememberUpdatedState(isPrivate)
     val collectedUserScript by UserScriptManager.combinedScript.collectAsStateWithLifecycle()
@@ -1072,7 +1087,7 @@ fun WebViewContainer(
                         com.sky.browser.privacy.OfflinePaths.isAllowedOfflineUrl(
                             action.url, context.filesDir, effectiveProfileId
                         )
-                    val headers = privacySignalHeaders(currentSendPrivacySignals, action.url, currentAuthCompatExceptions)
+                    val headers = privacySignalHeaders(currentSendPrivacySignals, action.url, currentAuthCompatExceptions, currentAntiFingerprinting)
                     if (headers.isNotEmpty()) {
                         webView.loadUrl(action.url, headers)
                     } else {
@@ -1092,7 +1107,7 @@ fun WebViewContainer(
                     ) {
                         webView.loadUrl(
                             currentUrl,
-                            privacySignalHeaders(currentSendPrivacySignals, currentUrl, currentAuthCompatExceptions)
+                            privacySignalHeaders(currentSendPrivacySignals, currentUrl, currentAuthCompatExceptions, currentAntiFingerprinting)
                         )
                     } else {
                         webView.reload()
@@ -1152,7 +1167,8 @@ fun WebViewContainer(
                         isDesktopMode = action.enabled,
                         whitelistedDomains = currentWhitelistedDomains,
                         antiFingerprintingEnabled = currentAntiFingerprinting,
-                        authCompatExceptionsEnabled = currentAuthCompatExceptions
+                        authCompatExceptionsEnabled = currentAuthCompatExceptions,
+                        hardwareNoiseEnabled = currentHardwareNoise
                     )
                     val currentUrl = webView.url.orEmpty()
                     if (currentUrl.startsWith("http://", ignoreCase = true) ||
@@ -1160,7 +1176,7 @@ fun WebViewContainer(
                     ) {
                         webView.loadUrl(
                             currentUrl,
-                            privacySignalHeaders(currentSendPrivacySignals, currentUrl, currentAuthCompatExceptions)
+                            privacySignalHeaders(currentSendPrivacySignals, currentUrl, currentAuthCompatExceptions, currentAntiFingerprinting)
                         )
                     } else {
                         webView.reload()
@@ -1342,7 +1358,8 @@ fun WebViewContainer(
         whitelistedDomains,
         blockThirdPartyCookies,
         effectiveAntiFingerprinting,
-        effectiveAuthCompatExceptions
+        effectiveAuthCompatExceptions,
+        effectiveHardwareNoise
     ) {
         val webView = webViewRef ?: return@LaunchedEffect
         val config = DocumentStartConfig(
@@ -1361,7 +1378,8 @@ fun WebViewContainer(
             whitelistedDomains = whitelistedDomains,
             blockThirdPartyCookies = blockThirdPartyCookies,
             antiFingerprintingEnabled = effectiveAntiFingerprinting,
-            authCompatExceptionsEnabled = effectiveAuthCompatExceptions
+            authCompatExceptionsEnabled = effectiveAuthCompatExceptions,
+            hardwareNoiseEnabled = effectiveHardwareNoise
         )
         val previousConfig = lastDocumentStartConfig.value
         val sameWebView = lastDocumentStartWebView.value === webView
@@ -1387,7 +1405,8 @@ fun WebViewContainer(
                 isDesktopMode = isDesktopMode,
                 whitelistedDomains = whitelistedDomains,
                 antiFingerprintingEnabled = effectiveAntiFingerprinting,
-                authCompatExceptionsEnabled = effectiveAuthCompatExceptions
+                authCompatExceptionsEnabled = effectiveAuthCompatExceptions,
+                hardwareNoiseEnabled = effectiveHardwareNoise
             )
         }
         // Native cookie policy must be in place before any reload below, or
@@ -1409,7 +1428,8 @@ fun WebViewContainer(
                     previousConfig.fingerprintSeed != config.fingerprintSeed ||
                     previousConfig.webRtcProtectionEnabled != config.webRtcProtectionEnabled ||
                     previousConfig.antiFingerprintingEnabled != config.antiFingerprintingEnabled ||
-                    previousConfig.authCompatExceptionsEnabled != config.authCompatExceptionsEnabled)
+                    previousConfig.authCompatExceptionsEnabled != config.authCompatExceptionsEnabled ||
+                    previousConfig.hardwareNoiseEnabled != config.hardwareNoiseEnabled)
             if (identityChanged) {
                 // A current-profile identity edit also recreates the
                 // WebView (profileIdentityVersion) once the profiles flow
@@ -1430,7 +1450,7 @@ fun WebViewContainer(
                     // of reload() resending the old extra headers.
                     webView.loadUrl(
                         currentUrl,
-                        privacySignalHeaders(sendPrivacySignals, currentUrl, effectiveAuthCompatExceptions)
+                        privacySignalHeaders(sendPrivacySignals, currentUrl, effectiveAuthCompatExceptions, effectiveAntiFingerprinting)
                     )
                 } else {
                     webView.reload()
@@ -1441,10 +1461,10 @@ fun WebViewContainer(
             return@LaunchedEffect
         }
         try {
-            if (sendPrivacySignals) {
+            if (sendPrivacySignals && effectiveAntiFingerprinting) {
                 webView.evaluateJavascript(FingerprintScriptGenerator.generatePrivacySignalsScript(currentAuthCompatExceptions), null)
             }
-            if (hideCookieBanners) {
+            if (hideCookieBanners && effectiveAntiFingerprinting) {
                 webView.evaluateJavascript(FingerprintScriptGenerator.generateCookieBannerHiderScript(currentAuthCompatExceptions), null)
             } else {
                 // Immediate teardown: drop the hide-CSS and re-arm guard so
@@ -2832,7 +2852,8 @@ fun WebViewContainer(
                             isDesktopMode = isDesktopMode,
                             whitelistedDomains = whitelistedDomains,
                             antiFingerprintingEnabled = effectiveAntiFingerprinting,
-                            authCompatExceptionsEnabled = effectiveAuthCompatExceptions
+                            authCompatExceptionsEnabled = effectiveAuthCompatExceptions,
+                            hardwareNoiseEnabled = effectiveHardwareNoise
                         )
 
                         webViewRef = this
@@ -2846,7 +2867,8 @@ fun WebViewContainer(
                             )
                             val headers = privacySignalHeaders(
                                 sendPrivacySignals, cleanInitialUrl,
-                                effectiveAuthCompatExceptions
+                                effectiveAuthCompatExceptions,
+                                effectiveAntiFingerprinting
                             )
                             if (headers.isNotEmpty()) {
                                 loadUrl(cleanInitialUrl, headers)

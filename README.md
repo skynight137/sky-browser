@@ -70,18 +70,27 @@ This is **storage isolation**, not a hardened OS security sandbox. Use separate 
 
 ### 🎭 Built-in Compatibility Presets
 1. **Native Mobile (Android)** — default WebView UA, `Linux armv8l`, 8-core / 8 GB profile.
-2. **Windows 11 Workstation (Chrome)** — desktop Chrome UA, `Win32`, 16-core / 16 GB profile.
-3. **macOS Sequoia (Chrome)** — macOS desktop Chrome UA, `MacIntel`, 12-core / 16 GB profile.
-4. **Samsung Galaxy S24 Ultra** — Android 14 flagship mobile Chrome UA.
-5. **Linux Workstation (Chrome)** — Linux x86_64 desktop Chrome UA.
-6. **Google Pixel 9 Pro** — Android 15 Pixel mobile Chrome UA.
+2. **Samsung Galaxy S24 Ultra** — Android 14 flagship mobile Chrome UA.
+3. **Google Pixel 9 Pro** — Android 15 Pixel mobile Chrome UA.
 
-Presets are compatibility/privacy presets, not anonymity guarantees. A profile can also use a custom User-Agent; the identity is injected at document start and open WebViews are recreated when it changes.
+Desktop presets (Windows/macOS/Linux) were removed from the picker: on an
+Android WebView their touch points, screen, fonts and GPU precision/limits
+contradict the desktop claim and bot checkers flag them as masking. Stored
+profiles keep working; Desktop Site Mode still uses a desktop identity.
+Preset UA Chrome version derives from the installed WebView engine, and
+timezone is never spoofed — the device timezone is presented as-is so it
+cannot mismatch the network location. Presets are compatibility/privacy
+presets, not anonymity guarantees. A profile can also use a custom
+User-Agent; the identity is injected at document start and open WebViews
+are recreated when it changes.
 
 ### ⚙️ Per-Profile Privacy Settings
 - **Ad blocking** — on/off per profile.
 - **Third-party cookies** — block or allow per profile.
 - **Background media playback** — on/off per profile.
+- **Anti-fingerprinting** — on/off per profile. Off = fully native surface (no overrides, globals, or privacy-signal headers).
+- **Login compatibility exceptions** — clean native surface on GitHub, Google/Microsoft/Apple login and Arkose/DataDome hosts; default on.
+- **Hardware noise (experimental)** — seeded canvas/WebGL/audio perturbation; default off because checkers flag noise as masking.
 - **Clear cookies & site data** — clears one profile without touching the others.
 - **Delete profile** — removes the profile's WebKit storage and its local tabs, bookmarks, history, downloads, and shortcuts.
 - **Private mode** — uses a dedicated private-session WebKit profile; cookies and site data are cleared when leaving private mode or switching profiles.
@@ -108,7 +117,7 @@ Cookie and site-storage isolation requires WebView 122+. On older WebView versio
 - 🤖 **Login Compatibility Exceptions**: On GitHub, Google/Microsoft/Apple login, and Arkose/DataDome captcha hosts, Sky presents a fully native surface (no fingerprint overrides, privacy-signal globals, user scripts, or JS bridges) so signup flows are not flagged as bot activity. Per-profile toggle, default on.
 - 🕵️ **Private Tabs**: Private mode uses a dedicated WebKit profile on supported versions; cookies and site data are cleared when leaving private mode or switching profiles. Older WebView versions fall back to the shared store.
 - 🔍 **Multi-Engine Search Selector**: Switch instantly between Google, DuckDuckGo, Brave Search, and Bing directly from search settings.
-- 🛡️ **URL Tracking Sanitizer, GPC & Cookie Banner Auto-Decliner**: Automatically strips 75+ tracking parameters (`utm_*`, `fbclid`, `gclid`, `msclkid`, `ttclid`, YouTube `si`, etc.) while preserving signed cloud/OAuth URLs, injects Global Privacy Control (`navigator.globalPrivacyControl = true`) + Do Not Track signals, and auto-declines non-essential GDPR/cookie popups (OneTrust, Cookiebot, Didomi, Quantcast).
+- 🛡️ **URL Tracking Sanitizer, GPC & Cookie Banner Auto-Decliner**: Automatically strips 75+ tracking parameters (`utm_*`, `fbclid`, `gclid`, `msclkid`, `ttclid`, YouTube `si`, etc.) while preserving signed cloud/OAuth URLs, sends Global Privacy Control + Do Not Track signals only when enabled in Settings (default off), and auto-declines non-essential GDPR/cookie popups (OneTrust, Cookiebot, Didomi, Quantcast).
 - ⚡ **Instant Hybrid Omnibox, `!bang` Shortcuts & Swipe-to-Switch Tabs**: Blends local profile Bookmarks and History matches above live search predictions, offers one-tap sanitized **Paste & Go**, supports `!bang` shortcuts (`!gh`, `!yt`, `!w`, `!ddg`, `!r`, `!so`, `!mdn`), and lets you swipe horizontally across the address pill to cycle open tabs.
 - 📑 **Visual Tabs Manager with Search & Undo Close**: Intuitive tab switcher with real-time website favicons, instant open-tab search filter, audible-tab badge, and one-tap **Reopen Closed Tab** recovery.
 - 🔖 **Folder-Organized Bookmarks**: Edit bookmark titles, URLs, and folders directly, filter by folder chips, and export/import folders cleanly with Netscape HTML or JSON.
@@ -204,7 +213,7 @@ graph TD
 - **Language:** 100% [Kotlin](https://kotlinlang.org/) with Coroutines & StateFlow
 - **UI Framework:** [Jetpack Compose](https://developer.android.com/jetpack/compose) with Material Design 3 (M3)
 - **Web Rendering:** Android System WebView with AndroidX WebKit (`ProfileStore`, `WebViewCompat.setProfile`, `DOCUMENT_START_SCRIPT`)
-- **Data Persistence:** [Room Database](https://developer.android.com/training/data-storage/room) with SQLite (schema v5, per-profile privacy fields)
+- **Data Persistence:** [Room Database](https://developer.android.com/training/data-storage/room) with SQLite (schema v10, per-profile privacy fields)
 - **Architecture Pattern:** MVVM (Model-View-ViewModel) + Unidirectional Data Flow (UDF)
 - **Optimization:** R8 full-mode shrinking, ProGuard optimization, resource stripping
 
