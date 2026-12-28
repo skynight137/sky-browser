@@ -91,6 +91,8 @@ fun BrowserScreen(
     val pageTextZoom by viewModel.pageTextZoom.collectAsStateWithLifecycle()
     val canReopenClosedTab by viewModel.canReopenClosedTab.collectAsStateWithLifecycle()
     val pendingProfileAuth by viewModel.pendingProfileAuth.collectAsStateWithLifecycle()
+    val pendingExternalApp by viewModel.pendingExternalAppRequest
+        .collectAsStateWithLifecycle()
     val privateFingerprintSeed by viewModel.privateFingerprintSeed.collectAsStateWithLifecycle()
     val activeMediaTabId by MediaSessionManager.activeMediaTabId.collectAsStateWithLifecycle()
 
@@ -817,7 +819,9 @@ fun BrowserScreen(
                 context.startActivity(android.content.Intent.createChooser(shareIntent, "Share image"))
             },
             onCopyImage = { imageUrl -> viewModel.copyImageToClipboard(imageUrl) },
-            onOpenExternal = { url -> viewModel.openExternalScheme(url) },
+            onOpenExternal = { url ->
+                viewModel.openExternalScheme(url, explicitExternalAction = true)
+            },
             onDismiss = { viewModel.dismissContextMenu() }
         )
     }
@@ -902,6 +906,58 @@ fun BrowserScreen(
         )
     }
 
+    // External link/intent held in Sky (toggle OFF): nothing has left
+    // Sky yet; the user picks what happens.
+    pendingExternalApp?.let { pending ->
+        AlertDialog(
+            onDismissRequest = { viewModel.dismissPendingExternalApp() },
+            title = { Text("Open in external app?") },
+            text = {
+                Column {
+                    Text(
+                        "This ${ExternalAppGate.labelFor(pending.url)} wants to " +
+                            "leave Sky. Opening links in external apps is off " +
+                            "in Settings, so it was held here."
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = pending.url,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 3
+                    )
+                }
+            },
+            confirmButton = {
+                Button(onClick = { viewModel.confirmPendingExternalApp() }) {
+                    Text("Open external app")
+                }
+            },
+            dismissButton = {
+                Row {
+                    if (!pending.fallbackUrl.isNullOrBlank()) {
+                        TextButton(
+                            onClick = { viewModel.openPendingExternalFallbackInSky() }
+                        ) { Text("Open in Sky") }
+                    }
+                    TextButton(onClick = {
+                        val clipboard = context.getSystemService(
+                            android.content.Context.CLIPBOARD_SERVICE
+                        ) as android.content.ClipboardManager
+                        clipboard.setPrimaryClip(
+                            android.content.ClipData.newPlainText("URL", pending.url)
+                        )
+                        viewModel.dismissPendingExternalApp()
+                        Toast.makeText(context, "Link copied", Toast.LENGTH_SHORT).show()
+                    }) { Text("Copy link") }
+                    TextButton(onClick = { viewModel.dismissPendingExternalApp() }) {
+                        Text("Stay in Sky")
+                    }
+                }
+            }
+        )
+    }
+
     if (showClearDataDialog) {
         ClearBrowsingDataDialog(
             activeProfileName = currentProfile?.displayName ?: "Active Profile",
@@ -946,6 +1002,8 @@ private fun SettingsOverlay(
         val sendPrivacySignals by viewModel.sendPrivacySignals.collectAsStateWithLifecycle()
         val hideCookieBanners by viewModel.hideCookieBanners.collectAsStateWithLifecycle()
         val pageTextZoom by viewModel.pageTextZoom.collectAsStateWithLifecycle()
+        val openExternalAppEnabled by viewModel.openExternalAppEnabled
+            .collectAsStateWithLifecycle()
         SettingsScreen(
             searchEngine = searchEngine,
             onSearchEngineChange = remember(viewModel) { { viewModel.setSearchEngine(it) } },
@@ -975,6 +1033,10 @@ private fun SettingsOverlay(
             onToggleHideCookieBanners = remember(viewModel) { { viewModel.setHideCookieBanners(it) } },
             pageTextZoom = pageTextZoom,
             onPageTextZoomChange = remember(viewModel) { { viewModel.setPageTextZoom(it) } },
+            openExternalAppEnabled = openExternalAppEnabled,
+            onToggleOpenExternalApp = remember(viewModel) {
+                { viewModel.setOpenExternalAppEnabled(it) }
+            },
             onOpenRepository = remember(viewModel) {
                 {
                     val repoUrl = "https://github.com/skynight137/sky-browser"

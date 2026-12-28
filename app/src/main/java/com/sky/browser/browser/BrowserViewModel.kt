@@ -292,11 +292,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         openInBackground: Boolean = false,
         isPrivate: Boolean = _isPrivateMode.value
     ) {
-        if (url.startsWith("tel:", ignoreCase = true) ||
-            url.startsWith("mailto:", ignoreCase = true) ||
-            url.startsWith("sms:", ignoreCase = true) ||
-            url.startsWith("geo:", ignoreCase = true)
-        ) {
+        if (ExternalAppGate.isExternalUrl(url)) {
             openExternalScheme(url)
             return
         }
@@ -374,6 +370,25 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     val sendPrivacySignals = MutableStateFlow(preferences.isSendPrivacySignalsEnabled())
     val hideCookieBanners = MutableStateFlow(preferences.isHideCookieBannersEnabled())
     val pageTextZoom = MutableStateFlow(preferences.getDefaultTextZoom())
+    val openExternalAppEnabled =
+        MutableStateFlow(preferences.isOpenExternalAppEnabled())
+
+    /**
+     * An external link/intent held inside Sky because the external-app
+     * toggle is OFF. Nothing launches until the user picks an action in
+     * the prompt; [fallbackUrl] is an intent:// browser_fallback_url
+     * that can be opened in Sky instead.
+     */
+    data class PendingExternalAppRequest(
+        val url: String,
+        val fallbackUrl: String? = null,
+        val explicitExternalAction: Boolean = false
+    )
+
+    private val _pendingExternalAppRequest =
+        MutableStateFlow<PendingExternalAppRequest?>(null)
+    val pendingExternalAppRequest: StateFlow<PendingExternalAppRequest?> =
+        _pendingExternalAppRequest.asStateFlow()
 
     // Recently closed non-private tabs (per profile, capped at 10) for Undo / Reopen Closed Tab
     private val _recentlyClosedTabs = MutableStateFlow<List<BrowserTab>>(emptyList())
@@ -518,6 +533,12 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     fun setHideCookieBanners(enabled: Boolean) {
         hideCookieBanners.value = enabled
         preferences.setHideCookieBannersEnabled(enabled)
+    }
+
+    fun setOpenExternalAppEnabled(enabled: Boolean) {
+        openExternalAppEnabled.value = enabled
+        preferences.setOpenExternalAppEnabled(enabled)
+        if (enabled) _pendingExternalAppRequest.value = null
     }
 
     fun setPageTextZoom(zoomPercent: Int) {
@@ -2323,15 +2344,95 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    /** Opens tel:/mailto:/sms:/geo: links in the matching system app. */
-    fun openExternalScheme(url: String) {
+    /**
+     * Opens an external link/intent in the matching system app, or —
+     * when the external-app toggle is OFF — holds it in Sky's prompt
+     * ([pendingExternalAppRequest]) until the user chooses. ON keeps
+     * the historical immediate launch.
+     */
+    fun openExternalScheme(
+        url: String,
+        fallbackUrl: String? = null,
+        explicitExternalAction: Boolean = false
+    ) {
+        if (ExternalAppGate.shouldPrompt(
+                openExternalAppEnabled.value, url, explicitExternalAction
+            )
+        ) {
+            _pendingExternalAppRequest.value = PendingExternalAppRequest(
+                url = url,
+                fallbackUrl = fallbackUrl?.takeIf {
+                    it.startsWith("http://", ignoreCase = true) ||
+                        it.startsWith("https://", ignoreCase = true)
+                },
+                explicitExternalAction = explicitExternalAction
+            )
+            return
+        }
+        launchExternalNow(url, fallbackUrl)
+    }
+
+    /** Prompt choice: open externally anyway (this once). */
+    fun confirmPendingExternalApp() {
+        val pending = _pendingExternalAppRequest.value ?: return
+        _pendingExternalAppRequest.value = null
+        launchExternalNow(pending.url, pending.fallbackUrl)
+    }
+
+    /** Prompt choice: stay in Sky (open the http fallback when present). */
+    fun openPendingExternalFallbackInSky() {
+        val pending = _pendingExternalAppRequest.value ?: return
+        _pendingExternalAppRequest.value = null
+        val fallback = pending.fallbackUrl
+        if (!fallback.isNullOrBlank()) {
+            openLinkInNewTab(
+                url = UrlSanitizer.sanitize(fallback, stripTrackingParams.value),
+                openInBackground = false,
+                isPrivate = _isPrivateMode.value
+            )
+        }
+    }
+
+    /** Prompt choice: dismiss, stay on the current page. */
+    fun dismissPendingExternalApp() {
+        _pendingExternalAppRequest.value = null
+    }
+
+    private fun launchExternalNow(url: String, fallbackUrl: String? = null) {
         try {
-            val intent = Intent(Intent.ACTION_VIEW, url.toUri()).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            val intent = if (url.startsWith("intent://", ignoreCase = true)) {
+                Intent.parseUri(url, Intent.URI_INTENT_SCHEME).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+            } else {
+                Intent(Intent.ACTION_VIEW, url.toUri()).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
             }
             context.startActivity(intent)
         } catch (e: Exception) {
-            Toast.makeText(context, "No app found to open this link", Toast.LENGTH_SHORT).show()
+            val fallback = fallbackUrl ?: runCatching {
+                if (url.startsWith("intent://", ignoreCase = true)) {
+                    Intent.parseUri(url, Intent.URI_INTENT_SCHEME)
+                        .getStringExtra("browser_fallback_url")
+                } else {
+                    null
+                }
+            }.getOrNull()
+            if (!fallback.isNullOrBlank() &&
+                (fallback.startsWith("http://", ignoreCase = true) ||
+                    fallback.startsWith("https://", ignoreCase = true))
+            ) {
+                openLinkInNewTab(
+                    url = UrlSanitizer.sanitize(fallback, stripTrackingParams.value),
+                    openInBackground = false,
+                    isPrivate = _isPrivateMode.value
+                )
+            } else {
+                Toast.makeText(
+                    context, "No app found to open this link", Toast.LENGTH_SHORT
+                ).show()
+            }
         }
     }
 

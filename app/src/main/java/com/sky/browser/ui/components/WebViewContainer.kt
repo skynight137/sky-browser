@@ -2409,48 +2409,27 @@ fun WebViewContainer(
                                     return false
                                 }
 
-                                // Handle intent:// URI schemes (YouTube, Play Store, Google Maps, etc.)
-                                if (url.startsWith("intent://", ignoreCase = true)) {
-                                    try {
-                                        val intent = android.content.Intent.parseUri(url, android.content.Intent.URI_INTENT_SCHEME).apply {
-                                            addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-                                        }
-                                        context.startActivity(intent)
-                                        return true
-                                    } catch (e: Exception) {
-                                        try {
-                                            val parsedIntent = android.content.Intent.parseUri(url, android.content.Intent.URI_INTENT_SCHEME)
-                                            val fallbackUrl = parsedIntent.getStringExtra("browser_fallback_url")
-                                            if (!fallbackUrl.isNullOrBlank()) {
-                                                val cleanFallback = UrlSanitizer.sanitize(
-                                                    fallbackUrl, currentStripTrackingParams
-                                                )
-                                                val headers = privacySignalHeaders(
-                                                    currentSendPrivacySignals, cleanFallback,
-                                                    currentAuthCompatExceptions
-                                                )
-                                                if (headers.isNotEmpty()) {
-                                                    view?.loadUrl(cleanFallback, headers)
-                                                } else {
-                                                    view?.loadUrl(cleanFallback)
-                                                }
-                                                return true
-                                            }
-                                        } catch (ex: Exception) { }
-                                        return true
-                                    }
+                                // External link/intent (intent://, tel:, mailto:,
+                                // market:, app schemes): the ViewModel gate
+                                // launches immediately when the external-app
+                                // toggle is ON, or holds it in Sky's prompt
+                                // when OFF. The intent:// fallback travels
+                                // with the request so "open in Sky" and the
+                                // no-app fallback keep working either way.
+                                val fallbackUrl = if (
+                                    url.startsWith("intent://", ignoreCase = true)
+                                ) {
+                                    runCatching {
+                                        android.content.Intent.parseUri(
+                                            url,
+                                            android.content.Intent.URI_INTENT_SCHEME
+                                        ).getStringExtra("browser_fallback_url")
+                                    }.getOrNull()
+                                } else {
+                                    null
                                 }
-
-                                // Handle tel:, mailto:, sms:, market:, etc.
-                                try {
-                                    val intent = android.content.Intent(android.content.Intent.ACTION_VIEW, url.toUri()).apply {
-                                        addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-                                    }
-                                    context.startActivity(intent)
-                                    return true
-                                } catch (e: Exception) {
-                                    return true
-                                }
+                                viewModel.openExternalScheme(url, fallbackUrl)
+                                return true
                             }
                         }
 
@@ -2522,16 +2501,22 @@ fun WebViewContainer(
                                     ) {
                                         return
                                     }
-                                    // External schemes (tel:, mailto:, intent:)
+                                    // External schemes (tel:, mailto:, intent:):
+                                    // same gate as main-frame navigation.
                                     opened = true
-                                    try {
-                                        val intent = android.content.Intent(
-                                            android.content.Intent.ACTION_VIEW, url.toUri()
-                                        ).apply {
-                                            addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-                                        }
-                                        context.startActivity(intent)
-                                    } catch (_: Throwable) { }
+                                    val fallbackUrl = if (
+                                        url.startsWith("intent://", ignoreCase = true)
+                                    ) {
+                                        runCatching {
+                                            android.content.Intent.parseUri(
+                                                url,
+                                                android.content.Intent.URI_INTENT_SCHEME
+                                            ).getStringExtra("browser_fallback_url")
+                                        }.getOrNull()
+                                    } else {
+                                        null
+                                    }
+                                    viewModel.openExternalScheme(url, fallbackUrl)
                                     destroyPopup()
                                 }
 
