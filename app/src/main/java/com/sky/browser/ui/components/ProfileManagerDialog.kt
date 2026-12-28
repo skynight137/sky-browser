@@ -254,30 +254,6 @@ fun ProfileManagerDialog(
                                     )
                                 }
 
-                                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            "Hardware noise (experimental)",
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Medium
-                        )
-                        Text(
-                            "Seeded canvas/WebGL/audio perturbation for per-profile " +
-                                "hash isolation. Off by default: checkers flag noise " +
-                                "as masking and a spoofed GPU contradicts real limits",
-                            fontSize = 10.5.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Switch(
-                        checked = hardwareNoiseEnabled,
-                        onCheckedChange = { hardwareNoiseEnabled = it }
-                    )
-                }
-
                 if (profile.id != "default_personal") {
                                     IconButton(
                                         onClick = { profileToDelete = profile },
@@ -596,6 +572,31 @@ fun EditProfileFingerprintDialog(
                         onCheckedChange = { authCompatExceptionsEnabled = it }
                     )
                 }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            "Hardware noise (experimental)",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                        Text(
+                            "Seeded canvas/WebGL/audio perturbation for per-profile " +
+                "hash isolation. Off by default: checkers flag noise " +
+                "as masking and a spoofed GPU contradicts real limits",
+                            fontSize = 10.5.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = hardwareNoiseEnabled,
+                        onCheckedChange = { hardwareNoiseEnabled = it }
+                    )
+                }
+
 
                 if (profile.id != "default_personal") {
                     Row(
