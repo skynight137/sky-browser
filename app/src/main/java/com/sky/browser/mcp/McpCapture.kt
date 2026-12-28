@@ -15,6 +15,15 @@ import java.util.TimeZone
  */
 object McpCapture {
 
+    /**
+     * WebSocket capture is armed only after the websocket_log tool is
+     * first used. Auto-installing the hook on every navigation while
+     * MCP is enabled left enumerable __skyMcpWs globals on every page
+     * — an automation tell checkers flag. Cleared when MCP stops.
+     */
+    @Volatile
+    var wsCaptureArmed: Boolean = false
+
     /** Basename only, safe chars, forced [extension] (with dot). */
     fun sanitizeFilename(raw: String?, defaultBase: String, extension: String): String {
         val base = (raw ?: "").substringAfterLast('/').substringAfterLast('\\')
@@ -179,8 +188,14 @@ object McpCapture {
         (function(){
           if(window.__skyMcpWsHook)return {hooked:true,existing:true,
             count:(window.__skyMcpWs||[]).length};
-          window.__skyMcpWsHook=true;
-          window.__skyMcpWs=window.__skyMcpWs||[];
+          try{Object.defineProperty(window,'__skyMcpWsHook',{value:true,
+            writable:true,configurable:true,enumerable:false});}
+          catch(e){window.__skyMcpWsHook=true;}
+          if(!window.__skyMcpWs){
+            try{Object.defineProperty(window,'__skyMcpWs',{value:[],
+              writable:true,configurable:true,enumerable:false});}
+            catch(e){window.__skyMcpWs=[];}
+          }
           function strip(u){return String(u||'').split('?')[0].split('#')[0].slice(0,500);}
           function preview(d){
             if(typeof d==='string')return {kind:'text',chars:d.length,

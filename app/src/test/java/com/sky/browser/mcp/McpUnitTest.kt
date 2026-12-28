@@ -439,7 +439,8 @@ class McpUnitTest {
         // cannot orphan the hook closure (e2e batch4: events after
         // clear=true were lost).
         assertTrue(
-            script.split("window.__skyMcpWs=window.__skyMcpWs||[]").size >= 3
+            script.contains("var log=window.__skyMcpWs=window.__skyMcpWs||[]") &&
+                script.contains("enumerable:false")
         )
     }
 

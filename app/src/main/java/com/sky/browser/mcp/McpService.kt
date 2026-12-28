@@ -109,6 +109,7 @@ class McpService : Service() {
         releaseWakeLock()
         McpIntercept.clearAll()
         McpOverrides.clearAll()
+        McpCapture.wsCaptureArmed = false
         McpBatch5.clearTraces()
         McpServer.stop()
         super.onDestroy()
@@ -119,6 +120,7 @@ class McpService : Service() {
         releaseWakeLock()
         McpIntercept.clearAll()
         McpOverrides.clearAll()
+        McpCapture.wsCaptureArmed = false
         McpBatch5.clearTraces()
         McpServer.stop()
         stopForeground(STOP_FOREGROUND_REMOVE)

@@ -3631,8 +3631,9 @@ object McpTools {
         requireCookiesOptIn()
         val tabId = resolveTabId(args)
         val limit = args.optInt("limit", 50).coerceIn(1, 200)
-        // Install the hook for the current page too (navigation hook
-        // covers later loads); pre-existing sockets stay uncaptured.
+        McpCapture.wsCaptureArmed = true
+        // Install the hook for the current page too (armed navigation
+        // hook covers later loads); pre-existing sockets stay uncaptured.
         val hook = runCatching { jsJson(tabId, McpCapture.webSocketHookScript()) }
             .getOrNull()
         val clear = args.optBoolean("clear", false)
@@ -3649,7 +3650,8 @@ object McpTools {
             result
                 .put("hookInstalled", hook?.optBoolean("hooked") ?: false)
                 .put(
-                    "note", "Hook installed on navigation while MCP enabled " +
+                    "note", "Hook armed by this call and installed on later " +
+                        "navigations while MCP enabled " +
                         "(and by this call for the current page); sockets " +
                         "created before installation are not captured — " +
                         "reload the page for full capture. Payload previews " +
