@@ -364,7 +364,7 @@ class AuthCompatUnitTest {
         )
         assertEquals("gh=2", cross["Cookie"])
         assertFalse(cross.containsKey("Authorization"))
-        assertEquals("https://www.facebook.com/", cross["Referer"])
+        assertEquals("https://l.meta.ai/", cross["Referer"])
         // No jar cookie on the new host: no Cookie header at all.
         val crossNone = rwh.hopHeaders(
             original, "https://l.meta.ai/?u=x", "https://github.com/a", null
