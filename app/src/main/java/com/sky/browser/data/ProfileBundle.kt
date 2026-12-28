@@ -108,22 +108,42 @@ object ProfileBundle {
      * Must be called on the UI thread (WebKit requirement).
      */
     fun collectCookies(cookieManager: CookieManager, hosts: Set<String>): List<CookieEntry> {
-        val entries = linkedMapOf<String, CookieEntry>()
+        val entries = mutableListOf<CookieEntry>()
         for (host in hosts) {
-            for (secure in listOf(true, false)) {
-                val scheme = if (secure) "https" else "http"
-                val header = runCatching { cookieManager.getCookie("$scheme://$host/") }
-                    .getOrNull()
-                for ((name, value) in parseCookieHeader(header)) {
-                    // https wins over http for the same host+name.
-                    val key = "$host|$name"
-                    if (secure || key !in entries) {
-                        entries[key] = CookieEntry(host, secure, name, value)
-                    }
-                }
+            val httpsHeader = runCatching {
+                cookieManager.getCookie("https://$host/")
+            }.getOrNull()
+            val httpHeader = runCatching {
+                cookieManager.getCookie("http://$host/")
+            }.getOrNull()
+            entries += mergeCookieHeaders(host, httpsHeader, httpHeader)
+        }
+        return entries
+    }
+
+    /**
+     * Merges https/http cookie headers for one host. Android does not
+     * expose the Secure attribute, and getCookie(https) also returns
+     * non-Secure cookies — marking those secure would make them
+     * invisible to http sites after restore (emulator round-trip
+     * dev-63). A cookie visible over http is restored non-secure; one
+     * visible only over https is restored Secure.
+     */
+    fun mergeCookieHeaders(
+        host: String,
+        httpsHeader: String?,
+        httpHeader: String?
+    ): List<CookieEntry> {
+        val http = parseCookieHeader(httpHeader).toMap()
+        val https = parseCookieHeader(httpsHeader).toMap()
+        val names = (https.keys + http.keys)
+        return names.map { name ->
+            if (name in http) {
+                CookieEntry(host, secure = false, name, http.getValue(name))
+            } else {
+                CookieEntry(host, secure = true, name, https.getValue(name))
             }
         }
-        return entries.values.toList()
     }
 
     /**

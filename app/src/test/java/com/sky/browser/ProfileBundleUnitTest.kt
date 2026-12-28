@@ -67,6 +67,22 @@ class ProfileBundleUnitTest {
     }
 
     @Test
+    fun mergeCookieHeadersSecureHeuristic() {
+        val merged = ProfileBundle.mergeCookieHeaders(
+            host = "example.com",
+            httpsHeader = "plain=1; secure_only=2",
+            httpHeader = "plain=1"
+        )
+        val byName = merged.associateBy { it.name }
+        assertEquals(2, merged.size)
+        assertFalse(byName.getValue("plain").secure)
+        assertTrue(byName.getValue("secure_only").secure)
+        assertTrue(
+            ProfileBundle.mergeCookieHeaders("example.com", null, null).isEmpty()
+        )
+    }
+
+    @Test
     fun buildAndParseProfileJsonRoundTrip() {
         val profile = BrowserProfile(
             id = "profile_src", displayName = "Work", iconName = "work",
