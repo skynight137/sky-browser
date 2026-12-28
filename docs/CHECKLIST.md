@@ -35,7 +35,7 @@ Latest release.
 - [x] Re-issue sends `Accept-Encoding: identity`; streamed response
   headers drop Content-Encoding/Content-Length/Transfer-Encoding/
   Set-Cookie (captured to jar per hop instead).
-- [ ] Emulator e2e: encoded signed link + redirect chain loads;
+- [x] Emulator e2e: encoded signed link + redirect chain loads;
   httpbin header still stripped on script/fetch.
 ## Item 3 — profile bundle export/import with cookies
 
@@ -49,7 +49,7 @@ Latest release.
   import always new unlocked profile, downloads/lock excluded.
 - [x] MCP `export_profile_bundle`/`import_profile_bundle`
   (114 tools, evaluate_js + cookies opt-ins).
-- [ ] Emulator round-trip: cookie set → export → import new
+- [x] Emulator round-trip: cookie set → export → import new
   profile → cookie back; wrong password fails cleanly.
 
 ## Item 4 — confirm download toggle (default confirm)
@@ -60,4 +60,4 @@ Latest release.
   context-menu image; Cancel downloads nothing.
 - [x] OFF = direct. MCP download + grant-gated GM_download bypass
   (explicit operator/script action, documented).
-- [ ] Emulator e2e: confirm ON dialog + Cancel/Confirm; OFF direct.
+- [x] Emulator e2e: confirm ON dialog + Cancel/Confirm; OFF direct.
