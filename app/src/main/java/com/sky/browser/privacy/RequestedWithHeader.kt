@@ -52,10 +52,8 @@ object RequestedWithHeader {
     /** Layer 1: ask Chromium not to add the header at all. */
     fun suppress(webView: WebView) {
         runCatching {
-            if (WebViewFeature.isFeatureSupported(
-                    WebViewFeature.REQUESTED_WITH_HEADER_ALLOW_LIST
-                )
-            ) {
+            // String form: the constant is RestrictedApi in webkit 1.12.
+            if (WebViewFeature.isFeatureSupported("REQUESTED_WITH_HEADER_ALLOW_LIST")) {
                 WebSettingsCompat.setRequestedWithHeaderOriginAllowList(
                     webView.settings, emptySet()
                 )
