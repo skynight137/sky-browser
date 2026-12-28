@@ -1,6 +1,8 @@
 package com.sky.browser.ui.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -62,6 +64,10 @@ fun PrivacyShieldDialog(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                // Sheet content is taller than the screen once every
+                // toggle is present; without scrolling the bottom
+                // switches (force text selection) are unreachable.
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp, vertical = 12.dp)
         ) {
             // Header
