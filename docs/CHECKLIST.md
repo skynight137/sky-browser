@@ -22,6 +22,14 @@ Latest release.
   inline handlers/styles stripped). Toggling reloads the page when
   the effective state for that site flips.
 
+- [x] **Auto Update self-update** (Settings → Updates): default source
+  follows the installed build (dev installs track Beta, stable installs
+  track Stable); checks every 6 hours and on launch (1-hour throttle),
+  immediately after source/toggle change, and resumes a pending update
+  on launch. Download is sha256-verified; silent PackageInstaller
+  install on Android 12+ after the one-time install permission,
+  otherwise the system prompt / permission notification.
+
 ## Fix — redirector/signed links stay on Chromium (after dev-57)
 
 - [x] Main-frame (and iframe) navigation to redirector hosts
