@@ -265,4 +265,135 @@ class AuthCompatUnitTest {
         // Header stripping is independent of the auth-compat toggle.
         assertTrue(rwh.shouldReissue("https://github.com/signup", "GET", null, false))
     }
+
+    @Test
+    fun redirectorSignedNavigationStaysOnChromium() {
+        val rwh = com.sky.browser.privacy.RequestedWithHeader
+        val meta = "https://l.meta.ai/?u=https%3A%2F%2Fgithub.com%2FBlack00Z%2FBlacks-BlackBox&h=abc123signature"
+        // Main-frame signed redirector: never re-issued.
+        assertFalse(rwh.shouldReissue(meta, "GET", null, true, isForMainFrame = true))
+        assertFalse(
+            rwh.shouldReissue(
+                meta, "GET", mapOf("Sec-Fetch-Dest" to "document"), true,
+                isForMainFrame = true
+            )
+        )
+        // Iframe document navigation to a redirector also stays native.
+        assertFalse(
+            rwh.shouldReissue(
+                "https://l.facebook.com/l.php?u=https%3A%2F%2Fexample.com&h=xyz98765",
+                "GET", mapOf("Sec-Fetch-Dest" to "iframe"), true
+            )
+        )
+        // Encoded-target / signed query on any host, main frame.
+        assertFalse(
+            rwh.shouldReissue(
+                "https://example.com/out?u=https%3a%2f%2fexample.org%2fa",
+                "GET", null, true, isForMainFrame = true
+            )
+        )
+        assertFalse(
+            rwh.shouldReissue(
+                "https://cdn.example.com/file?sig=abcdef123456",
+                "GET", null, true, isForMainFrame = true
+            )
+        )
+        // Plain navigation and subresource stripping are unaffected.
+        assertTrue(
+            rwh.shouldReissue(
+                "https://github.com/Black00Z/Blacks-BlackBox", "GET", null, true,
+                isForMainFrame = true
+            )
+        )
+        assertTrue(
+            rwh.shouldReissue(
+                "https://pixelscan.net/collect?h=abcdef123456", "GET",
+                mapOf("Sec-Fetch-Dest" to "empty"), true
+            )
+        )
+        assertTrue(rwh.isRedirectorOrSignedLink(meta))
+        assertFalse(rwh.isRedirectorOrSignedLink("https://example.com/search?q=kotlin"))
+    }
+
+    @Test
+    fun resolveLocationPreservesEncodedQueryBytes() {
+        val rwh = com.sky.browser.privacy.RequestedWithHeader
+        val base = "https://l.meta.ai/?u=https%3A%2F%2Fgithub.com%2Fa&h=sig123"
+        assertEquals(
+            "https://github.com/a?x=%2F%3A&h=sig123",
+            rwh.resolveLocation(base, "https://github.com/a?x=%2F%3A&h=sig123")
+        )
+        assertEquals(
+            "https://example.com/next?u=https%3A%2F%2Fx",
+            rwh.resolveLocation(base, "//example.com/next?u=https%3A%2F%2Fx")
+        )
+        assertEquals(
+            "https://l.meta.ai/confirm?u=https%3A%2F%2Fgithub.com",
+            rwh.resolveLocation(base, "/confirm?u=https%3A%2F%2Fgithub.com")
+        )
+        assertEquals(
+            "https://example.com/a/b?sig=abc%2Bdef",
+            rwh.resolveLocation("https://example.com/a/start", "b?sig=abc%2Bdef")
+        )
+        // Fragments never go over HTTP.
+        assertEquals(
+            "https://example.com/a",
+            rwh.resolveLocation(base, "https://example.com/a#section")
+        )
+    }
+
+    @Test
+    fun hopHeadersNeverForwardCookiesCrossHost() {
+        val rwh = com.sky.browser.privacy.RequestedWithHeader
+        val original = mapOf(
+            "Cookie" to "datr=meta-cookie",
+            "Referer" to "https://www.facebook.com/some/page",
+            "Authorization" to "Bearer secret",
+            "User-Agent" to "Mozilla/5.0 Chrome/159",
+            "X-Requested-With" to "com.sky.browser"
+        )
+        // First hop: Chromium cookie kept, app identifier dropped.
+        val first = rwh.hopHeaders(
+            original, "https://l.meta.ai/?u=x", "https://l.meta.ai/?u=x", "jar=1"
+        )
+        assertEquals("datr=meta-cookie", first["Cookie"])
+        assertFalse(first.keys.any { it.equals("X-Requested-With", true) })
+        // Cross-host redirect: jar cookies for the new host only.
+        val cross = rwh.hopHeaders(
+            original, "https://l.meta.ai/?u=x", "https://github.com/a", "gh=2"
+        )
+        assertEquals("gh=2", cross["Cookie"])
+        assertFalse(cross.containsKey("Authorization"))
+        assertEquals("https://www.facebook.com/", cross["Referer"])
+        // No jar cookie on the new host: no Cookie header at all.
+        val crossNone = rwh.hopHeaders(
+            original, "https://l.meta.ai/?u=x", "https://github.com/a", null
+        )
+        assertFalse(crossNone.keys.any { it.equals("Cookie", true) })
+        // https -> http downgrade drops Referer.
+        val down = rwh.hopHeaders(
+            original, "https://example.com/a", "http://other.example/b", null
+        )
+        assertFalse(down.keys.any { it.equals("Referer", true) })
+    }
+
+    @Test
+    fun responseHeadersDropWireEncodingFields() {
+        val rwh = com.sky.browser.privacy.RequestedWithHeader
+        val forwarded = rwh.responseHeadersToForward(
+            mapOf(
+                null to listOf("HTTP/1.1 200 OK"),
+                "Content-Type" to listOf("text/html; charset=utf-8"),
+                "Content-Encoding" to listOf("gzip"),
+                "Content-Length" to listOf("1234"),
+                "Set-Cookie" to listOf("a=b; Path=/"),
+                "Transfer-Encoding" to listOf("chunked")
+            )
+        )
+        assertEquals("text/html; charset=utf-8", forwarded["Content-Type"])
+        assertFalse(forwarded.containsKey("Content-Encoding"))
+        assertFalse(forwarded.containsKey("Content-Length"))
+        assertFalse(forwarded.containsKey("Set-Cookie"))
+        assertFalse(forwarded.containsKey("Transfer-Encoding"))
+    }
 }

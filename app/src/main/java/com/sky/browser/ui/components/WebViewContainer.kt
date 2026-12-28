@@ -1976,7 +1976,8 @@ fun WebViewContainer(
                                     com.sky.browser.privacy.RequestedWithHeader.shouldReissue(
                                         uri.toString(), request.method,
                                         request.requestHeaders,
-                                        currentAuthCompatExceptions
+                                        currentAuthCompatExceptions,
+                                        request.isForMainFrame
                                     )
                                 ) {
                                     com.sky.browser.privacy.RequestedWithHeader

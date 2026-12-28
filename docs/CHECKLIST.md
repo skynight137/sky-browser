@@ -21,3 +21,19 @@ Latest release.
   copy/cut/contextmenu/selectstart blockers (capture stopPropagation,
   inline handlers/styles stripped). Toggling reloads the page when
   the effective state for that site flips.
+
+## Fix — redirector/signed links stay on Chromium (after dev-57)
+
+- [x] Main-frame (and iframe) navigation to redirector hosts
+  (l.meta.ai, l.facebook.com, t.co, …) or URLs with an encoded-target /
+  signature query is never re-issued for X-Requested-With stripping;
+  Chromium handles URL, redirect chain and cookies byte-for-byte.
+- [x] Re-issue redirect hops: cookies refreshed from the profile jar
+  per hop (never forwarded cross-host), Authorization dropped
+  cross-host, Referer reduced to origin cross-host / dropped on
+  https→http downgrade, Location resolved byte-preserving.
+- [x] Re-issue sends `Accept-Encoding: identity`; streamed response
+  headers drop Content-Encoding/Content-Length/Transfer-Encoding/
+  Set-Cookie (captured to jar per hop instead).
+- [ ] Emulator e2e: encoded signed link + redirect chain loads;
+  httpbin header still stripped on script/fetch.
