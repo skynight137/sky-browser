@@ -33,6 +33,8 @@ fun PrivacyShieldDialog(
     onToggleHideCookieBanners: ((Boolean) -> Unit)? = null,
     onToggleGlobalBlocker: (Boolean) -> Unit,
     onToggleSiteException: () -> Unit,
+    forceTextSelectionEnabled: Boolean = false,
+    onToggleForceTextSelection: ((Boolean) -> Unit)? = null,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -144,6 +146,34 @@ fun PrivacyShieldDialog(
                                 onCheckedChange = { onToggleSiteException() },
                                 modifier = Modifier.testTag("site_shield_switch")
                             )
+                        }
+
+                        if (onToggleForceTextSelection != null) {
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Force text selection on this site",
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = "Select and copy text even when the " +
+                                            "site blocks selection or copy",
+                                        fontSize = 11.5.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Switch(
+                                    checked = forceTextSelectionEnabled,
+                                    onCheckedChange = onToggleForceTextSelection,
+                                    modifier = Modifier.testTag("site_force_selection_switch")
+                                )
+                            }
                         }
                     }
                 }

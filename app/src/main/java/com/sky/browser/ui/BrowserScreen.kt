@@ -84,6 +84,8 @@ fun BrowserScreen(
     val profileIdentityVersion by viewModel.profileIdentityVersion.collectAsStateWithLifecycle()
     val downloadProvider by viewModel.downloadProvider.collectAsStateWithLifecycle()
     val adBlockExceptions by viewModel.adBlockExceptions.collectAsStateWithLifecycle()
+    val forceTextSelectionOverrides by viewModel.forceTextSelectionOverrides
+        .collectAsStateWithLifecycle()
     val quickShortcuts by viewModel.quickShortcuts.collectAsStateWithLifecycle()
     val stripTrackingParams by viewModel.stripTrackingParams.collectAsStateWithLifecycle()
     val sendPrivacySignals by viewModel.sendPrivacySignals.collectAsStateWithLifecycle()
@@ -168,6 +170,10 @@ fun BrowserScreen(
         adBlockExceptions.filter { it.isAdBlockDisabled }
             .groupBy({ it.profileId }, { it.domain })
             .mapValues { it.value.toSet() }
+    }
+    val forceSelectionByProfile = remember(forceTextSelectionOverrides) {
+        forceTextSelectionOverrides.groupBy({ it.profileId })
+            .mapValues { (_, rows) -> rows.associate { it.domain to it.enabled } }
     }
     val currentUrl = activeTabState?.url ?: ""
     val isHome = currentUrl.isBlank() || currentUrl == "about:blank"
@@ -522,6 +528,13 @@ fun BrowserScreen(
                                     sendPrivacySignals = sendPrivacySignals,
                                     hideCookieBanners = hideCookieBanners,
                                     pageTextZoom = pageTextZoom,
+                                    forceTextSelectionEnabled =
+                                        tabProfile?.forceTextSelectionEnabled
+                                            ?: currentProfile?.forceTextSelectionEnabled
+                                            ?: false,
+                                    forceTextSelectionSites =
+                                        forceSelectionByProfile[tab.profileId]
+                                            ?: emptyMap(),
                                     isAddressBarEditing = isAddressBarEditing,
                                     onDismissAddressBar = {
                                         if (isAddressBarEditing) {
@@ -740,6 +753,20 @@ fun BrowserScreen(
                 onToggleHideCookieBanners = { viewModel.setHideCookieBanners(it) },
                 onToggleGlobalBlocker = { viewModel.setAdBlockEnabled(it) },
                 onToggleSiteException = { viewModel.toggleCurrentSiteAdBlockException() },
+                forceTextSelectionEnabled = com.sky.browser.privacy
+                    .ForceTextSelection.effective(
+                        profileDefault = profiles.firstOrNull {
+                            it.id == activeTabState?.profileId
+                        }?.forceTextSelectionEnabled
+                            ?: currentProfile?.forceTextSelectionEnabled ?: false,
+                        siteOverrides = forceSelectionByProfile[
+                            activeTabState?.profileId
+                        ] ?: emptyMap(),
+                        host = UrlUtils.extractDomain(currentUrl)
+                    ),
+                onToggleForceTextSelection = {
+                    viewModel.setCurrentSiteForceTextSelection(it)
+                },
                 onDismiss = { viewModel.dismissSheet() }
             )
         }

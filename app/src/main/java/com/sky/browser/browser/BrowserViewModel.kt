@@ -564,6 +564,10 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     val adBlockExceptions: StateFlow<List<SiteException>> = repository.exceptions
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    val forceTextSelectionOverrides: StateFlow<List<SiteForceTextSelection>> =
+        repository.forceTextSelectionOverrides
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
     // Bookmarks for current profile
     val bookmarks: StateFlow<List<Bookmark>> = currentProfileId.flatMapLatest { profileId ->
         repository.getBookmarks(profileId)
@@ -909,6 +913,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         rotatePrivateSeed()
         pendingPrivateClearJob = viewModelScope.launch {
             repository.clearExceptionsForProfile(WebViewProfileManager.PRIVATE_PROFILE_ID)
+            repository.clearForceTextSelectionForProfile(WebViewProfileManager.PRIVATE_PROFILE_ID)
             FaviconLoader.clearForProfile(WebViewProfileManager.PRIVATE_PROFILE_ID)
             tabIds.forEach { repository.deleteTab(it) }
             downloadIds.forEach { repository.deleteDownloadRecordOnly(it) }
@@ -940,6 +945,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch {
             repository.clearTabsForProfile(WebViewProfileManager.PRIVATE_PROFILE_ID, true)
             repository.clearExceptionsForProfile(WebViewProfileManager.PRIVATE_PROFILE_ID)
+            repository.clearForceTextSelectionForProfile(WebViewProfileManager.PRIVATE_PROFILE_ID)
             FaviconLoader.clearForProfile(WebViewProfileManager.PRIVATE_PROFILE_ID)
             if (wasPrivate) {
                 // Let Compose detach the private WebViews before clearing.
@@ -2851,6 +2857,27 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             // the first reload could still carry the old whitelist generation.
             // WebViewContainer reloads once the new whitelist arrives, after
             // installing the matching document-start scripts.
+        }
+    }
+
+    /**
+     * Privacy Shield per-site force-text-selection switch. Writes a
+     * site override for the tab's own profile (private tabs use the
+     * ephemeral private_session scope, deleted at session end) so the
+     * choice wins over the profile default in either direction.
+     * WebViewContainer reloads the page once the new override arrives.
+     */
+    fun setCurrentSiteForceTextSelection(enabled: Boolean) {
+        val tab = _activeTabState.value ?: return
+        val domain = UrlUtils.extractDomain(tab.url)
+        if (domain.isBlank()) return
+        val profileId = if (tab.isPrivate) {
+            WebViewProfileManager.PRIVATE_PROFILE_ID
+        } else {
+            tab.profileId
+        }
+        viewModelScope.launch {
+            repository.setSiteForceTextSelection(profileId, domain, enabled)
         }
     }
 

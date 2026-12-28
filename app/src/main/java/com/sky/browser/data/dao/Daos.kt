@@ -181,6 +181,24 @@ interface PrivacyDao {
 }
 
 @Dao
+interface ForceTextSelectionDao {
+    @Query("SELECT * FROM site_force_text_selection")
+    fun getAllSiteOverrides(): Flow<List<SiteForceTextSelection>>
+
+    @Query("SELECT * FROM site_force_text_selection WHERE profileId = :profileId")
+    suspend fun getOverridesForProfile(profileId: String): List<SiteForceTextSelection>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun setOverride(override: SiteForceTextSelection)
+
+    @Query("DELETE FROM site_force_text_selection WHERE profileId = :profileId AND domain = :domain")
+    suspend fun removeOverride(profileId: String, domain: String)
+
+    @Query("DELETE FROM site_force_text_selection WHERE profileId = :profileId")
+    suspend fun removeOverridesForProfile(profileId: String)
+}
+
+@Dao
 interface DismissedShortcutDao {
     @Query("SELECT url FROM dismissed_shortcuts WHERE profileId = :profileId")
     fun getDismissedUrlsForProfile(profileId: String): Flow<List<String>>

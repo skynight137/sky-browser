@@ -47,7 +47,27 @@ data class BrowserProfile(
     // real GPU precision/limits. Opt-in per profile for users who prefer
     // per-profile hash isolation over checker consistency.
     @ColumnInfo(defaultValue = "0")
-    val hardwareNoiseEnabled: Boolean = false
+    val hardwareNoiseEnabled: Boolean = false,
+    // Force text selection on every site in this profile (schema v11).
+    // Per-site overrides live in site_force_text_selection and win over
+    // this default in either direction.
+    @ColumnInfo(defaultValue = "0")
+    val forceTextSelectionEnabled: Boolean = false
+)
+
+/**
+ * Per-site force-text-selection override, scoped to one profile
+ * (schema v11). enabled=1 forces selection on the site even when the
+ * profile default is off; enabled=0 exempts the site when the profile
+ * default is on. Private-session rows use the private_session profile
+ * id and are deleted when the session ends.
+ */
+@Entity(tableName = "site_force_text_selection", primaryKeys = ["profileId", "domain"])
+data class SiteForceTextSelection(
+    val profileId: String,
+    val domain: String,
+    val enabled: Boolean = true,
+    val addedAt: Long = System.currentTimeMillis()
 )
 
 @Entity(tableName = "browser_tabs")
