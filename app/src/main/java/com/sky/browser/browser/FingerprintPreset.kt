@@ -78,6 +78,20 @@ enum class FingerprintPreset(
     );
 
     companion object {
+        /**
+         * Presets offered in the profile picker. Desktop presets
+         * (Windows/macOS/Linux) were removed from selection: on an
+         * Android WebView their touch points, screen, fonts and GPU
+         * precision/limits contradict the desktop claim and checkers
+         * (PixelScan dev-49) flag every one as masking. The enum values
+         * stay for stored profiles and Desktop Mode's internal identity.
+         * Timezone is never spoofed by a preset: the device timezone is
+         * presented as-is so it cannot mismatch the network location.
+         */
+        val selectable: List<FingerprintPreset> = listOf(
+            DEFAULT, IPHONE_SAFARI, ANONYMOUS_STEALTH
+        )
+
         fun fromString(name: String?): FingerprintPreset {
             if (name.isNullOrBlank()) return DEFAULT
             return try {

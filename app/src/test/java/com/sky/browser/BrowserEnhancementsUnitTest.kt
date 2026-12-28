@@ -198,18 +198,19 @@ class BrowserEnhancementsUnitTest {
         val context = ApplicationProvider.getApplicationContext<Application>()
         val prefs = BrowserPreferences(context)
         assertTrue(prefs.isStripTrackingParamsEnabled())
-        assertTrue(prefs.isSendPrivacySignalsEnabled())
+        // Privacy signals default OFF (checker consistency); opt-in only.
+        assertFalse(prefs.isSendPrivacySignalsEnabled())
 
         prefs.setStripTrackingParamsEnabled(false)
-        prefs.setSendPrivacySignalsEnabled(false)
+        prefs.setSendPrivacySignalsEnabled(true)
 
         val reloaded = BrowserPreferences(context)
         assertFalse(reloaded.isStripTrackingParamsEnabled())
-        assertFalse(reloaded.isSendPrivacySignalsEnabled())
+        assertTrue(reloaded.isSendPrivacySignalsEnabled())
 
         // Restore defaults
         reloaded.setStripTrackingParamsEnabled(true)
-        reloaded.setSendPrivacySignalsEnabled(true)
+        reloaded.setSendPrivacySignalsEnabled(false)
     }
 
     @Test

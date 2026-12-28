@@ -40,7 +40,7 @@ class AuthCompatUnitTest {
             authCompatExceptions = true
         )
         val guardIndex = script.indexOf("captcha-delivery.com")
-        val globalIndex = script.indexOf("window.__sky_fp_key =")
+        val globalIndex = script.indexOf("__sky_fp_key")
         val canvasIndex = script.indexOf("HTMLCanvasElement.prototype.toDataURL =")
         assertTrue("guard present", guardIndex >= 0)
         assertTrue("guard before __sky_fp_key global", guardIndex < globalIndex)
@@ -57,12 +57,12 @@ class AuthCompatUnitTest {
     fun privacyAndCookieScriptsGuardBeforeGlobals() {
         val privacy = FingerprintScriptGenerator.generatePrivacySignalsScript(true)
         assertTrue(
-            privacy.indexOf("github.com") < privacy.indexOf("window.__sky_gpc_active =")
+            privacy.indexOf("github.com") < privacy.indexOf("__sky_gpc_active")
         )
         val cookie = FingerprintScriptGenerator.generateCookieBannerHiderScript(true)
         assertTrue(
             cookie.indexOf("github.com") <
-                cookie.indexOf("window.__sky_cookie_guard_active =")
+                cookie.indexOf("__sky_cookie_guard_active")
         )
         assertFalse(
             FingerprintScriptGenerator.generatePrivacySignalsScript(false)
@@ -117,6 +117,58 @@ class AuthCompatUnitTest {
             privacySignalHeaders(true, "https://github.com/signup", false).isNotEmpty()
         )
         assertTrue(privacySignalHeaders(false, "https://example.com/").isEmpty())
+    }
+
+    @Test
+    fun presetsNeverSpoofTimezone() {
+        // Device timezone is presented as-is; a preset timezone that
+        // contradicts the network location is a checker tell
+        // (PixelScan/BrowserScan timezone mismatch, dev-49).
+        for (preset in FingerprintPreset.entries) {
+            val script = FingerprintScriptGenerator.generateInjectionScript(
+                preset = preset,
+                authCompatExceptions = true
+            )
+            assertFalse(preset.name, script.contains("DateTimeFormat"))
+            assertFalse(preset.name, script.contains("getTimezoneOffset"))
+            assertFalse(preset.name, script.contains("timeZone"))
+        }
+    }
+
+    @Test
+    fun bridgeHidingScriptCoversAllBridgesNonEnumerable() {
+        val script = FingerprintScriptGenerator.generateBridgeHidingScript()
+        for (name in listOf(
+            "SkyMediaBridge", "SkyUserScriptBridge", "SkyBlobBridge", "__skyMcp"
+        )) {
+            assertTrue(name, script.contains(name))
+        }
+        assertTrue(script.contains("enumerable: false"))
+    }
+
+    @Test
+    fun desktopPresetsNotSelectable() {
+        assertFalse(
+            FingerprintPreset.selectable.contains(FingerprintPreset.WINDOWS_DESKTOP)
+        )
+        assertFalse(
+            FingerprintPreset.selectable.contains(FingerprintPreset.MAC_DESKTOP)
+        )
+        assertFalse(
+            FingerprintPreset.selectable.contains(FingerprintPreset.LINUX_WORKSTATION)
+        )
+        assertTrue(FingerprintPreset.selectable.contains(FingerprintPreset.DEFAULT))
+    }
+
+    @Test
+    fun antiFingerprintOffDropsPrivacyHeaders() {
+        assertTrue(
+            privacySignalHeaders(
+                true, "https://example.com/",
+                authCompatExceptions = true,
+                antiFingerprintingEnabled = false
+            ).isEmpty()
+        )
     }
 
     @Test

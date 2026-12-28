@@ -6,6 +6,59 @@ import com.sky.browser.browser.UserAgentIdentity
 object FingerprintScriptGenerator {
 
     /**
+     * Stealth prelude shared by every injected script. Checker verdict
+     * (PixelScan dev-49): every preset + default = "Masking detected"
+     * while anti-fingerprinting OFF = "No masking detected". The tells
+     * were enumerable `__sky*` globals and patched functions/getters
+     * whose `Function.prototype.toString` exposed JS source instead of
+     * `[native code]`. This registry makes patched functions report a
+     * native toString (including `toString` itself) and keeps Sky
+     * globals non-enumerable. Auth-compat hosts never run this.
+     */
+    internal fun stealthPrelude(): String = """
+                if (!window.__sky_stealth) {
+                    const skyReg = new WeakMap();
+                    const skyOrigToString = Function.prototype.toString;
+                    function skyMark(fn, name) {
+                        try { Object.defineProperty(fn, 'name', { value: name, configurable: true }); } catch(e) {}
+                        skyReg.set(fn, 'function ' + name + '() { [native code] }');
+                        return fn;
+                    }
+                    function skyToString() {
+                        if (skyReg.has(this)) return skyReg.get(this);
+                        return skyOrigToString.call(this);
+                    }
+                    skyMark(skyToString, 'toString');
+                    try { Function.prototype.toString = skyToString; } catch(e) {}
+                    const skyStealthObj = {
+                        mark: skyMark,
+                        hide: function(name, value) {
+                            try {
+                                Object.defineProperty(window, name, {
+                                    value: value, writable: true,
+                                    configurable: true, enumerable: false
+                                });
+                            } catch(e) { window[name] = value; }
+                            return value;
+                        },
+                        getter: function(obj, prop, value) {
+                            const g = function() { return value; };
+                            skyMark(g, 'get ' + prop);
+                            Object.defineProperty(obj, prop, {
+                                get: g, configurable: true, enumerable: true
+                            });
+                        }
+                    };
+                    try {
+                        Object.defineProperty(window, '__sky_stealth', {
+                            value: skyStealthObj, configurable: true, enumerable: false
+                        });
+                    } catch(e) {}
+                }
+                const skyStealth = window.__sky_stealth;
+    """.trimIndent()
+
+    /**
      * Generates a lightweight, crash-safe anti-fingerprinting and identity emulation script.
      *
      * Uses a per-profile 64-bit [fingerprintSeed] (split into two 32-bit words + origin domain mix)
@@ -19,7 +72,7 @@ object FingerprintScriptGenerator {
     fun generateInjectionScript(
         preset: FingerprintPreset,
         customUserAgent: String? = null,
-        enableCanvasNoise: Boolean = true,
+        enableCanvasNoise: Boolean = false,
         fingerprintSeed: Long = 0x5A17C9E3B24D81F7L,
         enableWebRtcProtection: Boolean = true,
         spoofNavigatorIdentity: Boolean = preset != FingerprintPreset.DEFAULT || !customUserAgent.isNullOrBlank(),
@@ -113,10 +166,11 @@ object FingerprintScriptGenerator {
                 // before any override or __sky* global exists, so canvas /
                 // WebGL / audio / navigator stay fully native there.
                 $authGuard
+                ${stealthPrelude()}
                 // Re-injecting the same identity is a no-op; switching profiles applies the
                 // new identity immediately without stacking duplicate property descriptors.
                 if (window.__sky_fp_key === '$presetKey') return;
-                window.__sky_fp_key = '$presetKey';
+                skyStealth.hide('__sky_fp_key', '$presetKey');
 
                 const shouldSpoofNav = $spoofNavigatorIdentity;
                 const enableNoise = $enableCanvasNoise;
@@ -161,60 +215,24 @@ object FingerprintScriptGenerator {
 
                 // 1. Navigator & Client-Hints overrides (when preset or custom UA is active)
                 if (shouldSpoofNav && typeof Navigator !== 'undefined' && Navigator.prototype) {
-                    try {
-                        Object.defineProperty(Navigator.prototype, 'platform', {
-                            get: function() { return targetPlatform; },
-                            configurable: true,
-                            enumerable: true
-                        });
-                    } catch(e) {}
+                    try { skyStealth.getter(Navigator.prototype, 'platform', targetPlatform); } catch(e) {}
 
-                    try {
-                        Object.defineProperty(Navigator.prototype, 'vendor', {
-                            get: function() { return targetVendor; },
-                            configurable: true,
-                            enumerable: true
-                        });
-                    } catch(e) {}
+                    try { skyStealth.getter(Navigator.prototype, 'vendor', targetVendor); } catch(e) {}
 
-                    try {
-                        Object.defineProperty(Navigator.prototype, 'hardwareConcurrency', {
-                            get: function() { return targetCores; },
-                            configurable: true,
-                            enumerable: true
-                        });
-                    } catch(e) {}
+                    try { skyStealth.getter(Navigator.prototype, 'hardwareConcurrency', targetCores); } catch(e) {}
 
                     if (targetUserAgent) {
                         try {
-                            Object.defineProperty(Navigator.prototype, 'userAgent', {
-                                get: function() { return targetUserAgent; },
-                                configurable: true,
-                                enumerable: true
-                            });
-                            Object.defineProperty(Navigator.prototype, 'appVersion', {
-                                get: function() { return targetAppVersion; },
-                                configurable: true,
-                                enumerable: true
-                            });
+                            skyStealth.getter(Navigator.prototype, 'userAgent', targetUserAgent);
+                            skyStealth.getter(Navigator.prototype, 'appVersion', targetAppVersion);
                         } catch(e) {}
                     }
 
-                    try {
-                        Object.defineProperty(Navigator.prototype, 'maxTouchPoints', {
-                            get: function() { return targetMaxTouchPoints; },
-                            configurable: true,
-                            enumerable: true
-                        });
-                    } catch(e) {}
+                    try { skyStealth.getter(Navigator.prototype, 'maxTouchPoints', targetMaxTouchPoints); } catch(e) {}
 
                     if ('deviceMemory' in Navigator.prototype) {
                         try {
-                            Object.defineProperty(Navigator.prototype, 'deviceMemory', {
-                                get: function() { return targetMemory; },
-                                configurable: true,
-                                enumerable: true
-                            });
+                            skyStealth.getter(Navigator.prototype, 'deviceMemory', targetMemory);
                         } catch(e) {}
                     }
 
@@ -244,45 +262,55 @@ object FingerprintScriptGenerator {
                                 fullVersionList: fullVersionList,
                                 formFactors: [targetMobile ? 'Mobile' : 'Desktop']
                             };
-                            const spoofedUAD = {
-                                brands: brands,
-                                mobile: targetMobile,
-                                platform: targetUaPlatform,
-                                getHighEntropyValues: function(hints) {
-                                    const result = {
-                                        brands: brands,
-                                        mobile: targetMobile,
-                                        platform: targetUaPlatform
-                                    };
-                                    const wanted = Array.isArray(hints) && hints.length
-                                        ? hints : Object.keys(highEntropy);
-                                    wanted.forEach(function(hint) {
-                                        if (Object.prototype.hasOwnProperty.call(highEntropy, hint)) {
-                                            result[hint] = highEntropy[hint];
-                                        }
-                                    });
-                                    return Promise.resolve(result);
-                                },
-                                toJSON: function() {
-                                    return {
-                                        brands: this.brands,
-                                        mobile: this.mobile,
-                                        platform: this.platform
-                                    };
+                            // Proxy over the real NavigatorUAData so
+                            // instanceof / prototype checks stay native;
+                            // a plain object literal was a masking tell.
+                            const spoofedUAD = new Proxy(origUAD, {
+                                get: function(target, prop) {
+                                    if (prop === 'brands') return brands;
+                                    if (prop === 'mobile') return targetMobile;
+                                    if (prop === 'platform') return targetUaPlatform;
+                                    if (prop === 'getHighEntropyValues') {
+                                        return skyStealth.mark(function(hints) {
+                                            const result = {
+                                                brands: brands,
+                                                mobile: targetMobile,
+                                                platform: targetUaPlatform
+                                            };
+                                            const wanted = Array.isArray(hints) && hints.length
+                                                ? hints : Object.keys(highEntropy);
+                                            wanted.forEach(function(hint) {
+                                                if (Object.prototype.hasOwnProperty.call(highEntropy, hint)) {
+                                                    result[hint] = highEntropy[hint];
+                                                }
+                                            });
+                                            return Promise.resolve(result);
+                                        }, 'getHighEntropyValues');
+                                    }
+                                    if (prop === 'toJSON') {
+                                        return skyStealth.mark(function() {
+                                            return {
+                                                brands: brands,
+                                                mobile: targetMobile,
+                                                platform: targetUaPlatform
+                                            };
+                                        }, 'toJSON');
+                                    }
+                                    const value = target[prop];
+                                    return typeof value === 'function'
+                                        ? value.bind(target) : value;
                                 }
-                            };
-                            Object.defineProperty(Navigator.prototype, 'userAgentData', {
-                                get: function() { return spoofedUAD; },
-                                configurable: true,
-                                enumerable: true
                             });
+                            skyStealth.getter(
+                                Navigator.prototype, 'userAgentData', spoofedUAD
+                            );
                         } catch(e) {}
                     }
                 }
 
                 // 2. Per-profile seeded Canvas, WebGL, AudioContext & Battery isolation
                 if (enableNoise && !window.__sky_hw_shield_installed) {
-                    window.__sky_hw_shield_installed = true;
+                    skyStealth.hide('__sky_hw_shield_installed', true);
 
                     // 2a. Canvas 2D deterministic sub-LSB noise (keyed by profileSeed + origin)
                     try {
@@ -304,13 +332,13 @@ object FingerprintScriptGenerator {
                             } catch(e) {}
                         }
 
-                        CanvasRenderingContext2D.prototype.getImageData = function(sx, sy, sw, sh) {
+                        CanvasRenderingContext2D.prototype.getImageData = skyStealth.mark(function(sx, sy, sw, sh) {
                             const img = origGetImageData.apply(this, arguments);
                             if (sw > 1 && sh > 1 && sw <= 1024 && sh <= 1024) {
                                 applyPixelNoise(img);
                             }
                             return img;
-                        };
+                        }, 'getImageData');
 
                         // Noise is applied to a COPY. Mutating the page canvas
                         // (putImageData back into it) permanently altered page
@@ -332,23 +360,23 @@ object FingerprintScriptGenerator {
                         }
 
                         const origToDataURL = HTMLCanvasElement.prototype.toDataURL;
-                        HTMLCanvasElement.prototype.toDataURL = function() {
+                        HTMLCanvasElement.prototype.toDataURL = skyStealth.mark(function() {
                             try {
                                 const copy = noisedCopy(this);
                                 if (copy) return origToDataURL.apply(copy, arguments);
                             } catch(e) {}
                             return origToDataURL.apply(this, arguments);
-                        };
+                        }, 'toDataURL');
 
                         const origToBlob = HTMLCanvasElement.prototype.toBlob;
                         if (origToBlob) {
-                            HTMLCanvasElement.prototype.toBlob = function() {
+                            HTMLCanvasElement.prototype.toBlob = skyStealth.mark(function() {
                                 try {
                                     const copy = noisedCopy(this);
                                     if (copy) return origToBlob.apply(copy, arguments);
                                 } catch(e) {}
                                 return origToBlob.apply(this, arguments);
-                            };
+                            }, 'toBlob');
                         }
                     } catch(e) {}
 
@@ -357,12 +385,12 @@ object FingerprintScriptGenerator {
                         if (!proto || !proto.getParameter) return;
                         try {
                             const origGetParam = proto.getParameter;
-                            proto.getParameter = function(param) {
+                            proto.getParameter = skyStealth.mark(function(param) {
                                 // UNMASKED_VENDOR_WEBGL = 0x9245 (37445), UNMASKED_RENDERER_WEBGL = 0x9246 (37446)
                                 if (param === 37445) return targetWebglVendor;
                                 if (param === 37446) return targetWebglRenderer;
                                 return origGetParam.apply(this, arguments);
-                            };
+                            }, 'getParameter');
                         } catch(e) {}
                     }
                     if (typeof WebGLRenderingContext !== 'undefined') patchWebGL(WebGLRenderingContext.prototype);
@@ -373,7 +401,7 @@ object FingerprintScriptGenerator {
                         if (typeof AudioBuffer !== 'undefined' && AudioBuffer.prototype.getChannelData) {
                             const origGetChannelData = AudioBuffer.prototype.getChannelData;
                             const audioDelta = ((originHash & 0xFF) - 128) * 1e-7;
-                            AudioBuffer.prototype.getChannelData = function() {
+                            AudioBuffer.prototype.getChannelData = skyStealth.mark(function() {
                                 const buf = origGetChannelData.apply(this, arguments);
                                 if (!buf || buf.length === 0 || buf.length > 65536) return buf;
                                 // Return a noised COPY: getChannelData hands out
@@ -385,14 +413,14 @@ object FingerprintScriptGenerator {
                                     copy[i] = copy[i] + audioDelta;
                                 }
                                 return copy;
-                            };
+                            }, 'getChannelData');
                         }
                     } catch(e) {}
 
                     // 2d. Neutralize navigator.getBattery() cross-profile correlation vector
                     try {
                         if (typeof Navigator !== 'undefined' && Navigator.prototype && 'getBattery' in Navigator.prototype) {
-                            Navigator.prototype.getBattery = function() {
+                            Navigator.prototype.getBattery = skyStealth.mark(function() {
                                 return Promise.resolve({
                                     charging: true,
                                     chargingTime: 0,
@@ -406,18 +434,18 @@ object FingerprintScriptGenerator {
                                     removeEventListener: function() {},
                                     dispatchEvent: function() { return true; }
                                 });
-                            };
+                            }, 'getBattery');
                         }
                     } catch(e) {}
                 }
 
                 // 3. WebRTC Local/STUN IP Leak Guard
                 if (protectWebRtc && !window.__sky_webrtc_guarded) {
-                    window.__sky_webrtc_guarded = true;
+                    skyStealth.hide('__sky_webrtc_guarded', true);
                     try {
                         const OrigPeerConnection = window.RTCPeerConnection || window.webkitRTCPeerConnection;
                         if (OrigPeerConnection) {
-                            const WrappedPeerConnection = function(config, constraints) {
+                            const WrappedPeerConnection = skyStealth.mark(function(config, constraints) {
                                 const safeConfig = Object.assign({}, config || {});
                                 // Keep only TURN/TURNS relay URLs. A mixed
                                 // stun+turn entry must not smuggle its STUN
@@ -441,7 +469,7 @@ object FingerprintScriptGenerator {
                                 safeConfig.iceTransportPolicy = 'relay';
                                 const pc = new OrigPeerConnection(safeConfig, constraints);
                                 return pc;
-                            };
+                            }, 'RTCPeerConnection');
                             WrappedPeerConnection.prototype = OrigPeerConnection.prototype;
                             Object.keys(OrigPeerConnection).forEach(function(k) {
                                 try { WrappedPeerConnection[k] = OrigPeerConnection[k]; } catch(e) {}
@@ -491,7 +519,7 @@ object FingerprintScriptGenerator {
                 // Installing the media bridge must never spoof page visibility: doing so
                 // makes ordinary foreground tabs report as visible while hidden.
                 if (skyIncludeBg && !window.__sky_bg_play_active) {
-                    window.__sky_bg_play_active = true;
+                    try { Object.defineProperty(window, '__sky_bg_play_active', { value: true, writable: true, configurable: true, enumerable: false }); } catch(e) { window.__sky_bg_play_active = true; }
 
                     // -----------------------------------------------------------------------------
                     // 1. Spoof the Page Visibility API so media sites report visible and focused
@@ -566,7 +594,7 @@ object FingerprintScriptGenerator {
 
                 if (!skyIncludeMedia) return;
                 if (window.__sky_media_active) return;
-                window.__sky_media_active = true;
+                try { Object.defineProperty(window, '__sky_media_active', { value: true, writable: true, configurable: true, enumerable: false }); } catch(e) { window.__sky_media_active = true; }
 
                 // -----------------------------------------------------------------------------
                 // 3. Media element helpers
@@ -1254,6 +1282,32 @@ object FingerprintScriptGenerator {
         generateBackgroundPlayScript(includeBackgroundPlay = true, includeMediaSession = false)
 
     /**
+     * Makes JS bridge globals non-enumerable on every host. Bridges are
+     * only added when needed (media host / user scripts / MCP enabled),
+     * but an enumerable `Sky*Bridge` / `__skyMcp` in Object.keys(window)
+     * reads as automation to bot checkers. Our own scripts access them
+     * by name (window.SkyMediaBridge), which keeps working. Auth-compat
+     * hosts delete the globals entirely (AuthCompat.bridgeDeletionScript).
+     */
+    fun generateBridgeHidingScript(): String = """
+        (function() {
+            try {
+                ['SkyMediaBridge','SkyUserScriptBridge','SkyBlobBridge','__skyMcp']
+                .forEach(function(name) {
+                    try {
+                        if (name in window) {
+                            Object.defineProperty(window, name, {
+                                value: window[name], writable: true,
+                                configurable: true, enumerable: false
+                            });
+                        }
+                    } catch(e) {}
+                });
+            } catch(e) {}
+        })();
+        """.trimIndent()
+
+    /**
      * Injects W3C Global Privacy Control (`navigator.globalPrivacyControl = true`) and
      * legacy Do Not Track (`navigator.doNotTrack = '1'`) signals at document start.
      */
@@ -1263,30 +1317,21 @@ object FingerprintScriptGenerator {
         (function() {
             try {
                 $authGuard
+                ${stealthPrelude()}
                 if (window.__sky_gpc_active) return;
-                window.__sky_gpc_active = true;
+                skyStealth.hide('__sky_gpc_active', true);
                 if (typeof Navigator !== 'undefined' && Navigator.prototype) {
                     try {
-                        Object.defineProperty(Navigator.prototype, 'globalPrivacyControl', {
-                            get: function() { return true; },
-                            configurable: true,
-                            enumerable: true
-                        });
+                        skyStealth.getter(
+                            Navigator.prototype, 'globalPrivacyControl', true
+                        );
                     } catch(e) {}
                     try {
-                        Object.defineProperty(Navigator.prototype, 'doNotTrack', {
-                            get: function() { return '1'; },
-                            configurable: true,
-                            enumerable: true
-                        });
+                        skyStealth.getter(Navigator.prototype, 'doNotTrack', '1');
                     } catch(e) {}
                 }
                 try {
-                    Object.defineProperty(window, 'doNotTrack', {
-                        get: function() { return '1'; },
-                        configurable: true,
-                        enumerable: true
-                    });
+                    skyStealth.getter(window, 'doNotTrack', '1');
                 } catch(e) {}
             } catch(e) {}
         })();
@@ -1388,8 +1433,9 @@ object FingerprintScriptGenerator {
         (function() {
             try {
                 $authGuard
+                ${stealthPrelude()}
                 if (window.__sky_cookie_guard_active) return;
-                window.__sky_cookie_guard_active = true;
+                skyStealth.hide('__sky_cookie_guard_active', true);
 
                 const REJECT_SELECTORS = [
                     '#onetrust-reject-all-handler',

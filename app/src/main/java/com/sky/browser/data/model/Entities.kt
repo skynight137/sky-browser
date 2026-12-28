@@ -40,7 +40,14 @@ data class BrowserProfile(
     // Microsoft / Apple login, Arkose and DataDome hosts, present a
     // clean surface (no overrides, globals, or JS bridges) automatically.
     @ColumnInfo(defaultValue = "1")
-    val authCompatExceptionsEnabled: Boolean = true
+    val authCompatExceptionsEnabled: Boolean = true,
+    // Hardware noise (canvas/WebGL renderer/audio/battery perturbation).
+    // Default OFF: checker evidence (PixelScan dev-49) shows seeded noise
+    // reads as "Masking detected" and a spoofed renderer contradicts the
+    // real GPU precision/limits. Opt-in per profile for users who prefer
+    // per-profile hash isolation over checker consistency.
+    @ColumnInfo(defaultValue = "0")
+    val hardwareNoiseEnabled: Boolean = false
 )
 
 @Entity(tableName = "browser_tabs")

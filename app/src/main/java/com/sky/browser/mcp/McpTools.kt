@@ -4902,6 +4902,7 @@ object McpTools {
                 .put("webRtcProtectionEnabled", profile.webRtcProtectionEnabled)
                 .put("antiFingerprintingEnabled", profile.antiFingerprintingEnabled)
                 .put("authCompatExceptionsEnabled", profile.authCompatExceptionsEnabled)
+                .put("hardwareNoiseEnabled", profile.hardwareNoiseEnabled)
                 .put("proxyUrl", McpBatch5.redactProxyUrl(profile.proxyUrl)
                     ?: JSONObject.NULL))
             .put("bookmarks", JSONArray().also { arr ->
@@ -5013,6 +5014,7 @@ object McpTools {
                 webRtcProtectionEnabled = p.optBoolean("webRtcProtectionEnabled", true),
                 antiFingerprintingEnabled = p.optBoolean("antiFingerprintingEnabled", true),
                 authCompatExceptionsEnabled = p.optBoolean("authCompatExceptionsEnabled", true),
+                hardwareNoiseEnabled = p.optBoolean("hardwareNoiseEnabled", false),
                 proxyUrl = p.optString("proxyUrl"),
                 requireDeviceAuth = false
             )
