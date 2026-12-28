@@ -234,8 +234,23 @@ class AuthCompatUnitTest {
         assertTrue(rwh.shouldReissue("https://geo.captcha-delivery.com/x", "HEAD", null, true))
         // Bodies are not exposed to shouldInterceptRequest.
         assertFalse(rwh.shouldReissue("https://github.com/signup", "POST", null, true))
-        // Non-auth-compat traffic stays on Chromium.
-        assertFalse(rwh.shouldReissue("https://example.com/", "GET", null, true))
+        // Every host: bot checkers run outside auth-compat too.
+        assertTrue(rwh.shouldReissue("https://pixelscan.net/fingerprint-check", "GET", null, true))
+        assertTrue(
+            rwh.shouldReissue(
+                "https://pixelscan.net/collect", "GET",
+                mapOf("Sec-Fetch-Dest" to "empty"), true
+            )
+        )
+        // Media/image/download destinations stay on Chromium.
+        assertFalse(
+            rwh.shouldReissue(
+                "https://example.com/pic.png", "GET",
+                mapOf("Sec-Fetch-Dest" to "image"), true
+            )
+        )
+        assertFalse(rwh.shouldReissue("https://example.com/file.zip", "GET", null, true))
+        assertFalse(rwh.shouldReissue("https://example.com/movie.mp4", "GET", null, true))
         // Range/media and websocket upgrades stay on Chromium.
         assertFalse(
             rwh.shouldReissue(
@@ -247,7 +262,7 @@ class AuthCompatUnitTest {
                 "https://github.com/ws", "GET", mapOf("Upgrade" to "websocket"), true
             )
         )
-        // User turned auth-compat exceptions off.
-        assertFalse(rwh.shouldReissue("https://github.com/signup", "GET", null, false))
+        // Header stripping is independent of the auth-compat toggle.
+        assertTrue(rwh.shouldReissue("https://github.com/signup", "GET", null, false))
     }
 }

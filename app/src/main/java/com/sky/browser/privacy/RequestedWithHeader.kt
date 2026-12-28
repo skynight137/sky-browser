@@ -22,8 +22,8 @@ import java.net.URL
  *    adding the header on every origin, where the installed WebView
  *    still honours that API.
  * 2. [reissueWithoutHeader] is the fallback for WebView builds where
- *    the header is sent anyway: safe GET/HEAD requests to auth-compat
- *    hosts are re-issued without the header, preserving the other
+ *    the header is sent anyway: safe GET/HEAD document/script/fetch
+ *    requests on every host are re-issued without the header, preserving the other
  *    request headers and the profile's cookies, and capturing
  *    Set-Cookie back into the profile jar.
  *
@@ -32,7 +32,8 @@ import java.net.URL
  * and still carry the header when layer 1 is a no-op; websockets and
  * range/media requests are never intercepted. Re-issued requests use
  * the platform HTTP stack, not Chromium's, so they are deliberately
- * scoped to auth-compat hosts instead of all traffic.
+ * scoped to document/script/fetch destinations; media, image, font
+ * and download traffic stays on Chromium.
  */
 object RequestedWithHeader {
 
@@ -61,31 +62,53 @@ object RequestedWithHeader {
         }
     }
 
-    /** Only safe, bodyless requests to auth-compat hosts are re-issued. */
+    /**
+     * Only safe, bodyless requests are re-issued, on every host: layer 1
+     * proved a no-op on current WebView builds (header still present on
+     * httpbin, dev-52 emulator), and bot checkers run on arbitrary hosts
+     * (PixelScan automated-behavior), not only auth-compat ones.
+     * Media/image/font/download destinations stay on Chromium so
+     * streaming, range requests and the download listener keep working;
+     * document/script/style/fetch/worker traffic — what bot scripts
+     * actually read — is stripped.
+     */
     fun shouldReissue(
         url: String?,
         method: String?,
         headers: Map<String, String>?,
         authCompatExceptionsEnabled: Boolean
     ): Boolean {
-        if (!authCompatExceptionsEnabled) return false
         val m = method?.uppercase() ?: "GET"
         if (m != "GET" && m != "HEAD") return false
         val u = url ?: return false
         if (!u.startsWith("https://") && !u.startsWith("http://")) return false
-        if (!AuthCompat.isAuthCompatUrl(u)) return false
-        val keys = headers?.keys?.map { it.lowercase() }?.toSet().orEmpty()
+        val byLower = headers.orEmpty().mapKeys { it.key.lowercase() }
         // Range/media and websocket upgrades must stay on Chromium.
-        if ("range" in keys || "upgrade" in keys) return false
+        if ("range" in byLower || "upgrade" in byLower) return false
+        val dest = byLower["sec-fetch-dest"]?.lowercase()
+        if (dest != null && dest !in REISSUE_DESTINATIONS) return false
+        val path = u.substringBefore('?').lowercase()
+        if (DOWNLOAD_EXTENSIONS.any { path.endsWith(it) }) return false
         return true
     }
+
+    private val REISSUE_DESTINATIONS = setOf(
+        "document", "iframe", "frame", "script", "style", "empty",
+        "worker", "sharedworker", "serviceworker", "manifest", "json"
+    )
+
+    private val DOWNLOAD_EXTENSIONS = listOf(
+        ".zip", ".apk", ".tar", ".gz", ".tgz", ".rar", ".7z", ".dmg",
+        ".iso", ".bin", ".exe", ".msi", ".mp4", ".webm", ".mp3", ".ogg",
+        ".wav", ".m4a", ".flac", ".mov", ".mkv"
+    )
 
     /** Request headers minus the app identifier and hop-by-hop fields. */
     fun sanitizedHeaders(headers: Map<String, String>?): Map<String, String> =
         headers.orEmpty().filterKeys { it.lowercase() !in DROP_ON_REISSUE }
 
     /**
-     * Layer 2: re-issue a GET/HEAD auth-compat request without the
+     * Layer 2: re-issue a GET/HEAD request without the
      * header. Returns null on any failure so the caller falls back to
      * the normal Chromium request instead of breaking the page.
      */
@@ -115,9 +138,6 @@ object RequestedWithHeader {
             if (status in REDIRECT_STATUSES && location != null && hop < MAX_REDIRECTS) {
                 connection.disconnect()
                 currentUrl = URL(URL(currentUrl), location).toString()
-                // Only follow redirects that stay on auth-compat hosts;
-                // leaving the exception surface hands back to Chromium.
-                if (!AuthCompat.isAuthCompatUrl(currentUrl)) return@runCatching null
                 return@repeat
             }
             val contentType = connection.contentType ?: "application/octet-stream"

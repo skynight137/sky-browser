@@ -89,7 +89,7 @@ are recreated when it changes.
 - **Third-party cookies** — block or allow per profile.
 - **Background media playback** — on/off per profile.
 - **Anti-fingerprinting** — on/off per profile. Off = fully native surface (no overrides, globals, or privacy-signal headers).
-- **Login compatibility exceptions** — clean native surface on GitHub, Google/Microsoft/Apple login and Arkose/DataDome hosts; default on. Sky also suppresses WebView's `X-Requested-With: com.sky.browser` app-identifier header (stock Chrome never sends it); safe GET/HEAD requests to exception hosts are re-issued without it where Chromium still adds it. POST bodies and websockets cannot be re-issued, so those still carry the header on such WebView builds.
+- **Login compatibility exceptions** — clean native surface on GitHub, Google/Microsoft/Apple login and Arkose/DataDome hosts; default on. Sky also suppresses WebView's `X-Requested-With: com.sky.browser` app-identifier header (stock Chrome never sends it); safe GET/HEAD document/script/fetch requests on every host are re-issued without it where Chromium still adds it (media/image/font/download traffic stays on Chromium). POST bodies and websockets cannot be re-issued, so those still carry the header on such WebView builds.
 - **Hardware noise (experimental)** — seeded canvas/WebGL/audio perturbation; default off because checkers flag noise as masking.
 - **Clear cookies & site data** — clears one profile without touching the others.
 - **Delete profile** — removes the profile's WebKit storage and its local tabs, bookmarks, history, downloads, and shortcuts.
