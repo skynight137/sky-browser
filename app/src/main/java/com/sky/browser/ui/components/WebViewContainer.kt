@@ -72,8 +72,19 @@ internal fun desktopUserAgent(defaultUserAgent: String?): String {
 }
 
 /** Sec-GPC/DNT headers for a navigation, empty when disabled/non-HTTP. */
-internal fun privacySignalHeaders(enabled: Boolean, url: String): Map<String, String> {
+internal fun privacySignalHeaders(
+    enabled: Boolean,
+    url: String,
+    authCompatExceptions: Boolean = true
+): Map<String, String> {
     if (!enabled) return emptyMap()
+    // Auth/bot-check hosts get no Sec-GPC/DNT either: the headers are
+    // part of the fingerprint those flows score.
+    if (authCompatExceptions &&
+        com.sky.browser.privacy.AuthCompat.isAuthCompatUrl(url)
+    ) {
+        return emptyMap()
+    }
     if (!url.startsWith("http://", ignoreCase = true) &&
         !url.startsWith("https://", ignoreCase = true)
     ) {
@@ -102,7 +113,9 @@ internal data class DocumentStartConfig(
     val userScriptHash: Int?,
     val isDesktopMode: Boolean,
     val whitelistedDomains: Set<String>,
-    val blockThirdPartyCookies: Boolean
+    val blockThirdPartyCookies: Boolean,
+    val antiFingerprintingEnabled: Boolean = true,
+    val authCompatExceptionsEnabled: Boolean = true
 )
 
 /**
@@ -155,6 +168,8 @@ internal fun documentStartChangeRequiresReload(
     ) {
         return true
     }
+    if (previous.antiFingerprintingEnabled != current.antiFingerprintingEnabled) return true
+    if (previous.authCompatExceptionsEnabled != current.authCompatExceptionsEnabled) return true
     if (previous.adBlockEnabled != current.adBlockEnabled) return true
     if (previous.sendPrivacySignals != current.sendPrivacySignals) return true
     if (previous.blockThirdPartyCookies != current.blockThirdPartyCookies) return true
@@ -318,6 +333,63 @@ private fun removeDocumentStartScripts(webView: WebView) {
     }
 }
 
+/**
+ * JS bridge instances per WebView, retained so they can be removed on
+ * auth/bot-check hosts and re-added afterwards. Bridge globals
+ * (`SkyMediaBridge`, `SkyUserScriptBridge`, `__skyMcp`) are enumerable
+ * by page scripts and read as automation signals by DataDome/Arkose,
+ * so on compatibility-exception hosts none of them may exist. Removal
+ * takes effect on the next page load, which is why this is synced from
+ * shouldOverrideUrlLoading / onPageStarted / factory initial URL, and
+ * backed by the AuthCompat bridge-deletion document-start script.
+ */
+private class JsBridgeSet(
+    val media: SkyMediaBridge,
+    val userScript: SkyUserScriptBridge
+)
+
+private val jsBridgeSets =
+    java.util.Collections.synchronizedMap(java.util.WeakHashMap<WebView, JsBridgeSet>())
+
+private fun syncJsBridges(
+    webView: WebView,
+    url: String?,
+    authCompatExceptionsEnabled: Boolean,
+    hasUserScripts: Boolean
+) {
+    val set = jsBridgeSets[webView] ?: return
+    val cleanSurface = authCompatExceptionsEnabled &&
+        com.sky.browser.privacy.AuthCompat.isAuthCompatUrl(url)
+    try {
+        if (cleanSurface) {
+            webView.removeJavascriptInterface("SkyMediaBridge")
+            webView.removeJavascriptInterface(UserScriptEngine.BRIDGE_NAME)
+            webView.removeJavascriptInterface(com.sky.browser.mcp.McpJsBridge.NAME)
+        } else {
+            // Media bridge only where the media script runs; elsewhere it
+            // was pure enumerable surface with no function.
+            if (isMediaSite(url)) {
+                webView.addJavascriptInterface(set.media, "SkyMediaBridge")
+            } else {
+                webView.removeJavascriptInterface("SkyMediaBridge")
+            }
+            if (hasUserScripts) {
+                webView.addJavascriptInterface(set.userScript, UserScriptEngine.BRIDGE_NAME)
+            } else {
+                webView.removeJavascriptInterface(UserScriptEngine.BRIDGE_NAME)
+            }
+            if (com.sky.browser.mcp.McpSettings.state.value.enabled) {
+                webView.addJavascriptInterface(
+                    com.sky.browser.mcp.McpJsBridge,
+                    com.sky.browser.mcp.McpJsBridge.NAME
+                )
+            } else {
+                webView.removeJavascriptInterface(com.sky.browser.mcp.McpJsBridge.NAME)
+            }
+        }
+    } catch (t: Throwable) { }
+}
+
 private fun installDocumentStartScripts(
     webView: WebView,
     profileId: String,
@@ -332,7 +404,9 @@ private fun installDocumentStartScripts(
     isPrivate: Boolean,
     userScript: String? = null,
     isDesktopMode: Boolean = false,
-    whitelistedDomains: Set<String> = emptySet()
+    whitelistedDomains: Set<String> = emptySet(),
+    antiFingerprintingEnabled: Boolean = true,
+    authCompatExceptionsEnabled: Boolean = true
 ) {
     val oldHandlers = documentStartHandlers[webView]?.toList().orEmpty()
     if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
@@ -351,10 +425,20 @@ private fun installDocumentStartScripts(
         scripts += FingerprintScriptGenerator.generateBackgroundPlayShimScript() to MEDIA_SCRIPT_ORIGINS
     }
     if (sendPrivacySignals) {
-        scripts += FingerprintScriptGenerator.generatePrivacySignalsScript() to setOf("*")
+        scripts += FingerprintScriptGenerator.generatePrivacySignalsScript(
+            authCompatExceptionsEnabled
+        ) to setOf("*")
     }
     if (hideCookieBanners) {
-        scripts += FingerprintScriptGenerator.generateCookieBannerHiderScript() to setOf("*")
+        scripts += FingerprintScriptGenerator.generateCookieBannerHiderScript(
+            authCompatExceptionsEnabled
+        ) to setOf("*")
+    }
+    if (authCompatExceptionsEnabled) {
+        // Exception origins only: delete JS bridge globals so bot-check
+        // scripts cannot enumerate Sky*Bridge / __skyMcp there.
+        scripts += com.sky.browser.privacy.AuthCompat.bridgeDeletionScript() to
+            com.sky.browser.privacy.AuthCompat.ORIGINS
     }
     // Always install per-profile seeded hardware anti-fingerprinting (Canvas, WebGL, AudioContext,
     // Battery, and WebRTC IP leak guard) so every profile & private session has an isolated hardware hash!
@@ -367,18 +451,37 @@ private fun installDocumentStartScripts(
     if (isDesktopMode) {
         scripts += DESKTOP_VIEWPORT_SCRIPT to setOf("*")
     }
-    scripts += FingerprintScriptGenerator.generateInjectionScript(
-        preset = effectivePreset,
-        customUserAgent = customUserAgent,
-        enableCanvasNoise = true,
-        fingerprintSeed = fingerprintSeed,
-        enableWebRtcProtection = webRtcProtectionEnabled,
-        spoofNavigatorIdentity = shouldSpoofNavigator
-    ) to setOf("*")
+    if (antiFingerprintingEnabled) {
+        val defaultUa = runCatching {
+            android.webkit.WebSettings.getDefaultUserAgent(webView.context)
+                .replace("; wv", "").replace("; wv;", ";")
+                .replace("Version/4.0 ", "")
+        }.getOrNull()
+        scripts += FingerprintScriptGenerator.generateInjectionScript(
+            preset = effectivePreset,
+            customUserAgent = customUserAgent,
+            enableCanvasNoise = true,
+            fingerprintSeed = fingerprintSeed,
+            enableWebRtcProtection = webRtcProtectionEnabled,
+            spoofNavigatorIdentity = shouldSpoofNavigator,
+            authCompatExceptions = authCompatExceptionsEnabled,
+            defaultUserAgent = defaultUa
+        ) to setOf("*")
+    }
     // User scripts run in every profile (global in v1) and in private tabs
     // only when the user installed them; matching happens inside the script.
     if (!userScript.isNullOrBlank()) {
-        scripts += userScript to setOf("*")
+        // User scripts (and their bridge globals) stay off auth/bot-check
+        // hosts in compatibility mode; disabling the exceptions in the
+        // profile restores them there.
+        val effectiveUserScript = if (authCompatExceptionsEnabled) {
+            "(function(){" +
+                com.sky.browser.privacy.AuthCompat.jsEarlyReturnGuard() +
+                userScript + "})();"
+        } else {
+            userScript
+        }
+        scripts += effectiveUserScript to setOf("*")
     }
     val handlers = mutableListOf<ScriptHandler>()
     try {
@@ -904,6 +1007,16 @@ fun WebViewContainer(
     } else {
         currentProfile?.webRtcProtectionEnabled ?: true
     }
+    val effectiveAntiFingerprinting = if (isPrivate) {
+        true
+    } else {
+        currentProfile?.antiFingerprintingEnabled ?: true
+    }
+    val effectiveAuthCompatExceptions = if (isPrivate) {
+        true
+    } else {
+        currentProfile?.authCompatExceptionsEnabled ?: true
+    }
 
     val activeSearchEngine = viewModel.searchEngine.collectAsState().value
     val currentSearchEngine by rememberUpdatedState(activeSearchEngine)
@@ -921,6 +1034,8 @@ fun WebViewContainer(
     val currentCustomUserAgentState by rememberUpdatedState(effectiveCustomUserAgent)
     val currentFingerprintSeed by rememberUpdatedState(effectiveFingerprintSeed)
     val currentWebRtcProtection by rememberUpdatedState(effectiveWebRtcProtection)
+    val currentAntiFingerprinting by rememberUpdatedState(effectiveAntiFingerprinting)
+    val currentAuthCompatExceptions by rememberUpdatedState(effectiveAuthCompatExceptions)
     val currentEffectiveProfileId by rememberUpdatedState(effectiveProfileId)
     val currentIsPrivate by rememberUpdatedState(isPrivate)
     val collectedUserScript by UserScriptManager.combinedScript.collectAsStateWithLifecycle()
@@ -957,7 +1072,7 @@ fun WebViewContainer(
                         com.sky.browser.privacy.OfflinePaths.isAllowedOfflineUrl(
                             action.url, context.filesDir, effectiveProfileId
                         )
-                    val headers = privacySignalHeaders(currentSendPrivacySignals, action.url)
+                    val headers = privacySignalHeaders(currentSendPrivacySignals, action.url, currentAuthCompatExceptions)
                     if (headers.isNotEmpty()) {
                         webView.loadUrl(action.url, headers)
                     } else {
@@ -977,7 +1092,7 @@ fun WebViewContainer(
                     ) {
                         webView.loadUrl(
                             currentUrl,
-                            privacySignalHeaders(currentSendPrivacySignals, currentUrl)
+                            privacySignalHeaders(currentSendPrivacySignals, currentUrl, currentAuthCompatExceptions)
                         )
                     } else {
                         webView.reload()
@@ -999,7 +1114,7 @@ fun WebViewContainer(
                     val ua = when {
                         action.enabled -> desktopUserAgent(defaultUserAgent)
                         !currentCustomUserAgentState.isNullOrBlank() -> currentCustomUserAgentState
-                        currentPresetState.userAgent.isNotBlank() -> currentPresetState.userAgent
+                        currentPresetState.userAgent.isNotBlank() -> identityFor(false, currentPresetState, null, defaultUserAgent).userAgent
                         else -> defaultUserAgent
                     }
                     if (!ua.isNullOrBlank()) {
@@ -1035,7 +1150,9 @@ fun WebViewContainer(
                         isPrivate = currentIsPrivate,
                         userScript = currentCombinedUserScript,
                         isDesktopMode = action.enabled,
-                        whitelistedDomains = currentWhitelistedDomains
+                        whitelistedDomains = currentWhitelistedDomains,
+                        antiFingerprintingEnabled = currentAntiFingerprinting,
+                        authCompatExceptionsEnabled = currentAuthCompatExceptions
                     )
                     val currentUrl = webView.url.orEmpty()
                     if (currentUrl.startsWith("http://", ignoreCase = true) ||
@@ -1043,7 +1160,7 @@ fun WebViewContainer(
                     ) {
                         webView.loadUrl(
                             currentUrl,
-                            privacySignalHeaders(currentSendPrivacySignals, currentUrl)
+                            privacySignalHeaders(currentSendPrivacySignals, currentUrl, currentAuthCompatExceptions)
                         )
                     } else {
                         webView.reload()
@@ -1223,7 +1340,9 @@ fun WebViewContainer(
         combinedUserScript,
         isDesktopMode,
         whitelistedDomains,
-        blockThirdPartyCookies
+        blockThirdPartyCookies,
+        effectiveAntiFingerprinting,
+        effectiveAuthCompatExceptions
     ) {
         val webView = webViewRef ?: return@LaunchedEffect
         val config = DocumentStartConfig(
@@ -1240,7 +1359,9 @@ fun WebViewContainer(
             userScriptHash = combinedUserScript?.hashCode(),
             isDesktopMode = isDesktopMode,
             whitelistedDomains = whitelistedDomains,
-            blockThirdPartyCookies = blockThirdPartyCookies
+            blockThirdPartyCookies = blockThirdPartyCookies,
+            antiFingerprintingEnabled = effectiveAntiFingerprinting,
+            authCompatExceptionsEnabled = effectiveAuthCompatExceptions
         )
         val previousConfig = lastDocumentStartConfig.value
         val sameWebView = lastDocumentStartWebView.value === webView
@@ -1264,7 +1385,9 @@ fun WebViewContainer(
                 isPrivate = isPrivate,
                 userScript = combinedUserScript,
                 isDesktopMode = isDesktopMode,
-                whitelistedDomains = whitelistedDomains
+                whitelistedDomains = whitelistedDomains,
+                antiFingerprintingEnabled = effectiveAntiFingerprinting,
+                authCompatExceptionsEnabled = effectiveAuthCompatExceptions
             )
         }
         // Native cookie policy must be in place before any reload below, or
@@ -1284,7 +1407,9 @@ fun WebViewContainer(
                 (previousConfig.preset != config.preset ||
                     previousConfig.customUserAgent != config.customUserAgent ||
                     previousConfig.fingerprintSeed != config.fingerprintSeed ||
-                    previousConfig.webRtcProtectionEnabled != config.webRtcProtectionEnabled)
+                    previousConfig.webRtcProtectionEnabled != config.webRtcProtectionEnabled ||
+                    previousConfig.antiFingerprintingEnabled != config.antiFingerprintingEnabled ||
+                    previousConfig.authCompatExceptionsEnabled != config.authCompatExceptionsEnabled)
             if (identityChanged) {
                 // A current-profile identity edit also recreates the
                 // WebView (profileIdentityVersion) once the profiles flow
@@ -1305,7 +1430,7 @@ fun WebViewContainer(
                     // of reload() resending the old extra headers.
                     webView.loadUrl(
                         currentUrl,
-                        privacySignalHeaders(sendPrivacySignals, currentUrl)
+                        privacySignalHeaders(sendPrivacySignals, currentUrl, effectiveAuthCompatExceptions)
                     )
                 } else {
                     webView.reload()
@@ -1317,10 +1442,10 @@ fun WebViewContainer(
         }
         try {
             if (sendPrivacySignals) {
-                webView.evaluateJavascript(FingerprintScriptGenerator.generatePrivacySignalsScript(), null)
+                webView.evaluateJavascript(FingerprintScriptGenerator.generatePrivacySignalsScript(currentAuthCompatExceptions), null)
             }
             if (hideCookieBanners) {
-                webView.evaluateJavascript(FingerprintScriptGenerator.generateCookieBannerHiderScript(), null)
+                webView.evaluateJavascript(FingerprintScriptGenerator.generateCookieBannerHiderScript(currentAuthCompatExceptions), null)
             } else {
                 // Immediate teardown: drop the hide-CSS and re-arm guard so
                 // banners return without waiting for a reload.
@@ -1345,17 +1470,21 @@ fun WebViewContainer(
             if (isDesktopMode) {
                 webView.evaluateJavascript(DESKTOP_VIEWPORT_SCRIPT, null)
             }
-            webView.evaluateJavascript(
-                FingerprintScriptGenerator.generateInjectionScript(
-                    preset = if (isDesktopMode) FingerprintPreset.LINUX_WORKSTATION else activePreset,
-                    customUserAgent = effectiveCustomUserAgent,
-                    enableCanvasNoise = true,
-                    fingerprintSeed = effectiveFingerprintSeed,
-                    enableWebRtcProtection = effectiveWebRtcProtection,
-                    spoofNavigatorIdentity = shouldSpoofNavigator
-                ),
-                null
-            )
+            if (effectiveAntiFingerprinting) {
+                webView.evaluateJavascript(
+                    FingerprintScriptGenerator.generateInjectionScript(
+                        preset = if (isDesktopMode) FingerprintPreset.LINUX_WORKSTATION else activePreset,
+                        customUserAgent = effectiveCustomUserAgent,
+                        enableCanvasNoise = true,
+                        fingerprintSeed = effectiveFingerprintSeed,
+                        enableWebRtcProtection = effectiveWebRtcProtection,
+                        spoofNavigatorIdentity = shouldSpoofNavigator,
+                        authCompatExceptions = effectiveAuthCompatExceptions,
+                        defaultUserAgent = defaultUserAgent
+                    ),
+                    null
+                )
+            }
         } catch (t: Throwable) { }
     }
 
@@ -1448,21 +1577,28 @@ fun WebViewContainer(
                                 com.sky.browser.foreground.KeepRunForegroundService.poke(ctx)
                             }
                         }
-                        addJavascriptInterface(
-                            SkyMediaBridge(
-                                ctx.applicationContext,
-                                tabId,
-                                isPrivate = isPrivate,
-                                urlProvider = { mediaOriginUrl.get() }
-                            ),
-                            "SkyMediaBridge"
+                        val mediaBridge = SkyMediaBridge(
+                            ctx.applicationContext,
+                            tabId,
+                            isPrivate = isPrivate,
+                            urlProvider = { mediaOriginUrl.get() }
                         )
                         val userScriptBridge = SkyUserScriptBridge(
                             java.lang.ref.WeakReference(this),
                             profileIdProvider = { currentEffectiveProfileId },
                             activityContext = ctx
                         )
-                        addJavascriptInterface(userScriptBridge, UserScriptEngine.BRIDGE_NAME)
+                        jsBridgeSets[this] = JsBridgeSet(mediaBridge, userScriptBridge)
+                        // Bridges are enumerable bot-detection surface:
+                        // only present where they function (media hosts,
+                        // installed user scripts, MCP on) and never on
+                        // auth-compatibility hosts.
+                        syncJsBridges(
+                            this,
+                            initialUrl,
+                            effectiveAuthCompatExceptions,
+                            !combinedUserScript.isNullOrBlank()
+                        )
                         UserScriptManager.registerWebView(this, userScriptBridge)
                         layoutParams = ViewGroup.LayoutParams(
                             ViewGroup.LayoutParams.MATCH_PARENT,
@@ -1597,7 +1733,7 @@ fun WebViewContainer(
                             userAgentString = when {
                                 isDesktopMode -> desktopUserAgent(defaultUserAgent)
                                 !effectiveCustomUserAgent.isNullOrBlank() -> effectiveCustomUserAgent
-                                activePreset.userAgent.isNotBlank() -> activePreset.userAgent
+                                activePreset.userAgent.isNotBlank() -> identityFor(false, activePreset, null, defaultUserAgent).userAgent
                                 else -> defaultUserAgent ?: settings.userAgentString
                             }
                             applyUserAgentMetadata(
@@ -1754,6 +1890,12 @@ fun WebViewContainer(
                             override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                                 super.onPageStarted(view, url, favicon)
                                 mediaOriginUrl.set(url)
+                                view?.let {
+                                    syncJsBridges(
+                                        it, url, currentAuthCompatExceptions,
+                                        !currentCombinedUserScript.isNullOrBlank()
+                                    )
+                                }
                                 UserScriptManager.updatePageUrl(view, url)
                                 url?.let {
                                     viewModel.onPageStarted(tabId, it)
@@ -1801,30 +1943,33 @@ fun WebViewContainer(
                                         }
                                         if (currentSendPrivacySignals) {
                                             view?.evaluateJavascript(
-                                                FingerprintScriptGenerator.generatePrivacySignalsScript(),
+                                                FingerprintScriptGenerator.generatePrivacySignalsScript(currentAuthCompatExceptions),
                                                 null
                                             )
                                         }
                                         if (currentHideCookieBanners) {
                                             view?.evaluateJavascript(
-                                                FingerprintScriptGenerator.generateCookieBannerHiderScript(),
+                                                FingerprintScriptGenerator.generateCookieBannerHiderScript(currentAuthCompatExceptions),
                                                 null
                                             )
                                         }
                                         val shouldSpoofNavigator = !isPrivate &&
                                             (currentPresetState != FingerprintPreset.DEFAULT ||
                                                 !currentCustomUserAgentState.isNullOrBlank())
-                                        view?.evaluateJavascript(
-                                            FingerprintScriptGenerator.generateInjectionScript(
-                                                preset = currentPresetState,
-                                                customUserAgent = currentCustomUserAgentState,
-                                                enableCanvasNoise = true,
-                                                fingerprintSeed = currentFingerprintSeed,
-                                                enableWebRtcProtection = currentWebRtcProtection,
-                                                spoofNavigatorIdentity = shouldSpoofNavigator
-                                            ),
-                                            null
-                                        )
+                                        if (currentAntiFingerprinting) {
+                                            view?.evaluateJavascript(
+                                                FingerprintScriptGenerator.generateInjectionScript(
+                                                    preset = currentPresetState,
+                                                    customUserAgent = currentCustomUserAgentState,
+                                                    enableCanvasNoise = true,
+                                                    fingerprintSeed = currentFingerprintSeed,
+                                                    enableWebRtcProtection = currentWebRtcProtection,
+                                                    spoofNavigatorIdentity = shouldSpoofNavigator,
+                                                    authCompatExceptions = currentAuthCompatExceptions
+                                                ),
+                                                null
+                                            )
+                                        }
                                     } catch (e: Exception) { }
                                 }
                             }
@@ -1860,7 +2005,10 @@ fun WebViewContainer(
                                     // per navigation while MCP is enabled
                                     // (read gate = cookies opt-in in the
                                     // tool; payload previews capped).
-                                    if (com.sky.browser.mcp.McpSettings.state.value.enabled) {
+                                    if (com.sky.browser.mcp.McpSettings.state.value.enabled &&
+                                        !(currentAuthCompatExceptions &&
+                                            com.sky.browser.privacy.AuthCompat.isAuthCompatUrl(url))
+                                    ) {
                                         runCatching {
                                             view.evaluateJavascript(
                                                 com.sky.browser.mcp.McpCapture
@@ -1940,30 +2088,33 @@ fun WebViewContainer(
                                         }
                                         if (currentSendPrivacySignals) {
                                             view?.evaluateJavascript(
-                                                FingerprintScriptGenerator.generatePrivacySignalsScript(),
+                                                FingerprintScriptGenerator.generatePrivacySignalsScript(currentAuthCompatExceptions),
                                                 null
                                             )
                                         }
                                         if (currentHideCookieBanners) {
                                             view?.evaluateJavascript(
-                                                FingerprintScriptGenerator.generateCookieBannerHiderScript(),
+                                                FingerprintScriptGenerator.generateCookieBannerHiderScript(currentAuthCompatExceptions),
                                                 null
                                             )
                                         }
                                         val shouldSpoofNavigator = !isPrivate &&
                                             (currentPresetState != FingerprintPreset.DEFAULT ||
                                                 !currentCustomUserAgentState.isNullOrBlank())
-                                        view?.evaluateJavascript(
-                                            FingerprintScriptGenerator.generateInjectionScript(
-                                                preset = currentPresetState,
-                                                customUserAgent = currentCustomUserAgentState,
-                                                enableCanvasNoise = true,
-                                                fingerprintSeed = currentFingerprintSeed,
-                                                enableWebRtcProtection = currentWebRtcProtection,
-                                                spoofNavigatorIdentity = shouldSpoofNavigator
-                                            ),
-                                            null
-                                        )
+                                        if (currentAntiFingerprinting) {
+                                            view?.evaluateJavascript(
+                                                FingerprintScriptGenerator.generateInjectionScript(
+                                                    preset = currentPresetState,
+                                                    customUserAgent = currentCustomUserAgentState,
+                                                    enableCanvasNoise = true,
+                                                    fingerprintSeed = currentFingerprintSeed,
+                                                    enableWebRtcProtection = currentWebRtcProtection,
+                                                    spoofNavigatorIdentity = shouldSpoofNavigator,
+                                                    authCompatExceptions = currentAuthCompatExceptions
+                                                ),
+                                                null
+                                            )
+                                        }
                                     } catch (e: Exception) { }
                                 }
                             }
@@ -2006,7 +2157,8 @@ fun WebViewContainer(
                                             fallbackUrl, currentStripTrackingParams
                                         )
                                         val headers = privacySignalHeaders(
-                                            currentSendPrivacySignals, cleanFallback
+                                            currentSendPrivacySignals, cleanFallback,
+                                            currentAuthCompatExceptions
                                         )
                                         if (headers.isNotEmpty()) {
                                             view?.loadUrl(cleanFallback, headers)
@@ -2111,7 +2263,8 @@ fun WebViewContainer(
                                 referer: String?
                             ) {
                                 val headers = privacySignalHeaders(
-                                    currentSendPrivacySignals, targetUrl
+                                    currentSendPrivacySignals, targetUrl,
+                                    currentAuthCompatExceptions
                                 ).toMutableMap()
                                 if (!referer.isNullOrBlank()) {
                                     headers["Referer"] = referer
@@ -2136,6 +2289,12 @@ fun WebViewContainer(
                                     return true
                                 }
                                 val sanitizedUrl = UrlSanitizer.sanitize(url, currentStripTrackingParams)
+                                if (isMainFrame && view != null) {
+                                    syncJsBridges(
+                                        view, sanitizedUrl, currentAuthCompatExceptions,
+                                        !currentCombinedUserScript.isNullOrBlank()
+                                    )
+                                }
                                 // Route HTTP links through the ViewModel so Prefer HTTPS can
                                 // retry the original address when the upgrade is unavailable.
                                 if (sanitizedUrl.startsWith("http://", ignoreCase = true) && currentHttpsMode != HttpsMode.NORMAL) {
@@ -2210,7 +2369,8 @@ fun WebViewContainer(
                                                     fallbackUrl, currentStripTrackingParams
                                                 )
                                                 val headers = privacySignalHeaders(
-                                                    currentSendPrivacySignals, cleanFallback
+                                                    currentSendPrivacySignals, cleanFallback,
+                                                    currentAuthCompatExceptions
                                                 )
                                                 if (headers.isNotEmpty()) {
                                                     view?.loadUrl(cleanFallback, headers)
@@ -2670,7 +2830,9 @@ fun WebViewContainer(
                             isPrivate = isPrivate,
                             userScript = combinedUserScript,
                             isDesktopMode = isDesktopMode,
-                            whitelistedDomains = whitelistedDomains
+                            whitelistedDomains = whitelistedDomains,
+                            antiFingerprintingEnabled = effectiveAntiFingerprinting,
+                            authCompatExceptionsEnabled = effectiveAuthCompatExceptions
                         )
 
                         webViewRef = this
@@ -2683,7 +2845,8 @@ fun WebViewContainer(
                                 initialUrl, currentStripTrackingParams
                             )
                             val headers = privacySignalHeaders(
-                                sendPrivacySignals, cleanInitialUrl
+                                sendPrivacySignals, cleanInitialUrl,
+                                effectiveAuthCompatExceptions
                             )
                             if (headers.isNotEmpty()) {
                                 loadUrl(cleanInitialUrl, headers)
@@ -2724,7 +2887,7 @@ fun WebViewContainer(
                     val desiredUserAgent = when {
                         isDesktopMode -> desktopUserAgent(defaultUserAgent)
                         !effectiveCustomUserAgent.isNullOrBlank() -> effectiveCustomUserAgent
-                        activePreset.userAgent.isNotBlank() -> activePreset.userAgent
+                        activePreset.userAgent.isNotBlank() -> identityFor(false, activePreset, null, defaultUserAgent).userAgent
                         else -> defaultUserAgent
                     }
                     if (!desiredUserAgent.isNullOrBlank() &&

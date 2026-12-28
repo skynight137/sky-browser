@@ -30,7 +30,17 @@ data class BrowserProfile(
     @ColumnInfo(defaultValue = "")
     val proxyUrl: String = "",
     @ColumnInfo(defaultValue = "0")
-    val requireDeviceAuth: Boolean = false
+    val requireDeviceAuth: Boolean = false,
+    // Anti-fingerprinting injection (canvas/WebGL/audio/navigator) for
+    // this profile. OFF = no injection script installed at all, which
+    // some signup/bot-check flows require (see AuthCompat).
+    @ColumnInfo(defaultValue = "1")
+    val antiFingerprintingEnabled: Boolean = true,
+    // Auth/bot-check compatibility exceptions: on github.com, Google /
+    // Microsoft / Apple login, Arkose and DataDome hosts, present a
+    // clean surface (no overrides, globals, or JS bridges) automatically.
+    @ColumnInfo(defaultValue = "1")
+    val authCompatExceptionsEnabled: Boolean = true
 )
 
 @Entity(tableName = "browser_tabs")

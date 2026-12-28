@@ -41,7 +41,6 @@ import com.sky.browser.browser.SearchEngine
 import com.sky.browser.data.model.Bookmark
 import com.sky.browser.data.model.BrowserProfile
 import com.sky.browser.privacy.ContentBlocker
-import com.sky.browser.weather.WeatherUiState
 import kotlin.math.abs
 import androidx.core.graphics.toColorInt
 
@@ -54,10 +53,6 @@ fun NewTabPage(
     bookmarks: List<Bookmark>,
     shortcuts: List<QuickShortcutItem> = emptyList(),
     newTabStyle: com.sky.browser.browser.NewTabStyle = com.sky.browser.browser.NewTabStyle.PRODUCTIVITY,
-    weatherState: WeatherUiState = WeatherUiState.Loading,
-    isWeatherEnabled: Boolean = true,
-    isWeatherFahrenheit: Boolean = false,
-    onRefreshWeather: () -> Unit = {},
     onNavigate: (String) -> Unit,
     onAddShortcut: (String, String) -> Unit = { _, _ -> },
     onEditShortcut: (String, String, String) -> Unit = { _, _, _ -> },
@@ -221,17 +216,6 @@ fun NewTabPage(
         }
 
         Spacer(modifier = Modifier.height(14.dp))
-
-        // Live Local Weather Widget (Zero permissions required, IP-based)
-        if (isWeatherEnabled && !isPrivateMode) {
-            Spacer(modifier = Modifier.height(if (newTabStyle == com.sky.browser.browser.NewTabStyle.MINIMALIST) 8.dp else 14.dp))
-            WeatherCard(
-                state = weatherState,
-                isFahrenheit = isWeatherFahrenheit,
-                onRefresh = onRefreshWeather,
-                modifier = Modifier.fillMaxWidth()
-            )
-        }
 
         Spacer(modifier = Modifier.height(if (newTabStyle == com.sky.browser.browser.NewTabStyle.MINIMALIST) 24.dp else 22.dp))
 
@@ -433,7 +417,7 @@ fun NewTabPage(
 
         } else {
             Text(
-                text = "Bookmarks, shortcuts and weather are hidden in private mode",
+                text = "Bookmarks and shortcuts are hidden in private mode",
                 fontSize = 12.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center

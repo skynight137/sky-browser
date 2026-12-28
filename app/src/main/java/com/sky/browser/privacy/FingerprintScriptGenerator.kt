@@ -22,13 +22,15 @@ object FingerprintScriptGenerator {
         enableCanvasNoise: Boolean = true,
         fingerprintSeed: Long = 0x5A17C9E3B24D81F7L,
         enableWebRtcProtection: Boolean = true,
-        spoofNavigatorIdentity: Boolean = preset != FingerprintPreset.DEFAULT || !customUserAgent.isNullOrBlank()
+        spoofNavigatorIdentity: Boolean = preset != FingerprintPreset.DEFAULT || !customUserAgent.isNullOrBlank(),
+        authCompatExceptions: Boolean = true,
+        defaultUserAgent: String? = null
     ): String {
         // One identity for every surface (navigator, JS client hints, and —
         // via the same derivation in WebViewContainer — native Sec-CH-UA
         // headers). A custom UA derives its platform/mobile/model from the
         // UA string itself instead of contradicting it with preset values.
-        val identity = UserAgentIdentity.derive(preset, customUserAgent)
+        val identity = UserAgentIdentity.derive(preset, customUserAgent, defaultUserAgent)
         val platform = identity.platform
         val vendor = identity.vendor
         val cores = identity.hardwareConcurrency
@@ -87,7 +89,8 @@ object FingerprintScriptGenerator {
         // before) handed every site the profile's fingerprint seed.
         val presetKey = run {
             val material = preset.name + "|" + identity.userAgent + "|" +
-                effectiveSeed + "|" + enableWebRtcProtection + "|" + spoofNavigatorIdentity
+                effectiveSeed + "|" + enableWebRtcProtection + "|" + spoofNavigatorIdentity +
+                "|" + authCompatExceptions
             val digest = java.security.MessageDigest.getInstance("SHA-256")
                 .digest(material.toByteArray(Charsets.UTF_8))
             digest.joinToString("") { "%02x".format(it) }.take(24)
@@ -102,9 +105,14 @@ object FingerprintScriptGenerator {
         val jsBitness = if (identity.bitness > 0) identity.bitness.toString() else ""
         val jsMaxTouchPoints = identity.maxTouchPoints
 
+        val authGuard = if (authCompatExceptions) AuthCompat.jsEarlyReturnGuard() else ""
         return """
         (function() {
             try {
+                // Auth/bot-check compatibility: on exception hosts return
+                // before any override or __sky* global exists, so canvas /
+                // WebGL / audio / navigator stay fully native there.
+                $authGuard
                 // Re-injecting the same identity is a no-op; switching profiles applies the
                 // new identity immediately without stacking duplicate property descriptors.
                 if (window.__sky_fp_key === '$presetKey') return;
@@ -1249,10 +1257,12 @@ object FingerprintScriptGenerator {
      * Injects W3C Global Privacy Control (`navigator.globalPrivacyControl = true`) and
      * legacy Do Not Track (`navigator.doNotTrack = '1'`) signals at document start.
      */
-    fun generatePrivacySignalsScript(): String {
+    fun generatePrivacySignalsScript(authCompatExceptions: Boolean = true): String {
+        val authGuard = if (authCompatExceptions) AuthCompat.jsEarlyReturnGuard() else ""
         return """
         (function() {
             try {
+                $authGuard
                 if (window.__sky_gpc_active) return;
                 window.__sky_gpc_active = true;
                 if (typeof Navigator !== 'undefined' && Navigator.prototype) {
@@ -1372,10 +1382,12 @@ object FingerprintScriptGenerator {
      * 2. Hides remaining well-known non-functional cookie banner overlays via targeted CSS selectors
      *    and restores `overflow: auto` ONLY when a known CMP body-lock class was present.
      */
-    fun generateCookieBannerHiderScript(): String {
+    fun generateCookieBannerHiderScript(authCompatExceptions: Boolean = true): String {
+        val authGuard = if (authCompatExceptions) AuthCompat.jsEarlyReturnGuard() else ""
         return """
         (function() {
             try {
+                $authGuard
                 if (window.__sky_cookie_guard_active) return;
                 window.__sky_cookie_guard_active = true;
 

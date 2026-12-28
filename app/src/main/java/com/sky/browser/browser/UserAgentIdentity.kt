@@ -55,11 +55,24 @@ data class UserAgentIdentity(
             if (custom.isNotBlank()) {
                 return fromUserAgentString(custom, preset)
             }
-            val ua = preset.userAgent.ifBlank { sanitizeUserAgent(defaultUserAgent) }
+            // Preset UAs are templates: their Chrome version must track
+            // the installed WebView engine. A preset claiming Chrome/131
+            // on a Chrome/159 engine is itself a bot-detection tell
+            // (feature surface and client hints contradict the UA).
+            val engineMajor = chromeVersionOf(sanitizeUserAgent(defaultUserAgent)).first
+            val presetUa = if (preset.userAgent.isNotBlank() && engineMajor != null) {
+                preset.userAgent.replace(
+                    Regex("Chrome/\\d+(?:\\.\\d+){0,3}"),
+                    "Chrome/$engineMajor.0.0.0"
+                )
+            } else {
+                preset.userAgent
+            }
+            val ua = presetUa.ifBlank { sanitizeUserAgent(defaultUserAgent) }
             val (major, full) = chromeVersionOf(ua)
             val base = presetIdentity(preset)
             return base.copy(
-                userAgent = preset.userAgent,
+                userAgent = presetUa,
                 chromeMajor = major,
                 chromeFullVersion = full
             )

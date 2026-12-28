@@ -21,8 +21,6 @@ class BrowserPreferences(context: Context) {
         private const val KEY_NEW_TAB_STYLE = "pref_new_tab_style"
         private const val KEY_HTTPS_MODE = "pref_https_mode"
         private const val KEY_DOWNLOAD_PROVIDER = "pref_download_provider"
-        private const val KEY_WEATHER_ON_NEW_TAB = "pref_weather_on_new_tab"
-        private const val KEY_WEATHER_FAHRENHEIT = "pref_weather_fahrenheit"
         private const val KEY_TOOLBAR_POSITION = "pref_toolbar_position"
         private const val KEY_TOTAL_BLOCKED_COUNT = "pref_total_blocked_count"
         private const val KEY_TOTAL_TRACKERS_BLOCKED = "pref_total_trackers_blocked"
@@ -96,22 +94,6 @@ class BrowserPreferences(context: Context) {
             ?: mutableSetOf()
         seeded += profileId
         prefs.edit { putStringSet(KEY_INITIALIZED_SHORTCUT_PROFILES, seeded) }
-    }
-
-    fun isWeatherOnNewTab(): Boolean {
-        return prefs.getBoolean(KEY_WEATHER_ON_NEW_TAB, true)
-    }
-
-    fun setWeatherOnNewTab(enabled: Boolean) {
-        prefs.edit { putBoolean(KEY_WEATHER_ON_NEW_TAB, enabled) }
-    }
-
-    fun isWeatherFahrenheit(): Boolean {
-        return prefs.getBoolean(KEY_WEATHER_FAHRENHEIT, false)
-    }
-
-    fun setWeatherFahrenheit(fahrenheit: Boolean) {
-        prefs.edit { putBoolean(KEY_WEATHER_FAHRENHEIT, fahrenheit) }
     }
 
     fun getSearchEngine(): SearchEngine {
