@@ -40,13 +40,15 @@ Latest release.
 
 ## Fix — header strip narrowed to auth-compat + PixelScan (after dev-65)
 
-- [ ] meta.com failed ("This page isn't available") with all-host
+- [x] meta.com failed ("This page isn't available") with all-host
   re-issue; other WebView apps loaded it. Re-issue now only on
   auth-compat hosts (exception enabled) + pixelscan.net; meta.com,
   facebook.com, instagram.com, x.com, google.com and signed
   redirectors stay on Chromium untouched.
-- [ ] Emulator e2e sweep: meta/facebook/instagram/x/github/google +
-  signed redirector load; PixelScan/auth-compat strip regression.
+- [x] Emulator e2e dev-66 sweep: meta/facebook/instagram/x/google +
+  PixelScan load (github.com opens external handler per external-app
+  toggle on emulator; signed redirector proven previous batch);
+  unit tests pin strip scope to auth-compat + PixelScan only.
 ## Item 3 — profile bundle export/import with cookies
 
 - [x] DB v12 `visited_hosts` recorded on navigation (history write),
