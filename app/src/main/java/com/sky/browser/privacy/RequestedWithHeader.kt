@@ -4,7 +4,6 @@ import android.webkit.CookieManager
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
-import androidx.webkit.ServiceWorkerControllerCompat
 import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewFeature
 import java.io.ByteArrayInputStream
@@ -60,18 +59,6 @@ object RequestedWithHeader {
                 WebSettingsCompat.setRequestedWithHeaderOriginAllowList(
                     webView.settings, emptySet()
                 )
-            }
-        }
-        runCatching {
-            if (WebViewFeature.isFeatureSupported(
-                    WebViewFeature.REQUESTED_WITH_HEADER_CONTROL
-                )
-            ) {
-                ServiceWorkerControllerCompat.getInstance()
-                    .serviceWorkerWebSettings
-                    .setRequestedWithHeaderMode(
-                        WebSettingsCompat.REQUESTED_WITH_HEADER_MODE_NO_HEADER
-                    )
             }
         }
     }
