@@ -369,7 +369,7 @@ object ProfileProxyManager {
 
     /**
      * The `java.net.Proxy` for browser-initiated connections (search
-     * suggestions, favicons, weather, artwork) so they follow the active
+     * suggestions, favicons, artwork) so they follow the active
      * profile's route. Returns null when traffic must be refused (invalid
      * proxy configured): callers must abort instead of connecting direct.
      */

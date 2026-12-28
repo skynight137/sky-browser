@@ -104,7 +104,8 @@ Cookie and site-storage isolation requires WebView 122+. On older WebView versio
 - 🛡️ **Enhanced YouTube & Web Ad Blocker**: Document-start filtering for modern YouTube player responses (`get_watch`, `player`, `next`, `browse`, reels, watch, playlist), ad-only media-segment blocking, CSS/DOM cleanup, and a fallback that skips unskippable ads without leaving the real video muted or fast-forwarded.
 - 🎨 **Material You Dynamic Theming**: Adapts seamlessly to your device's Android 12+ wallpaper colors, with Light, Dark, and true Pitch-Black (`#000000`) AMOLED modes.
 - 👥 **Isolated Profiles**: Separate tabs, history, bookmarks, downloads, shortcuts, cookies, and site storage. User-created profiles use isolated WebKit `Profile`s on WebView 122+; `default_personal` keeps the default profile for update continuity.
-- ⚙️ **Per-Profile Privacy Controls**: Choose ad blocking, third-party cookie blocking, background playback, fingerprint preset, and custom User-Agent independently for each profile.
+- ⚙️ **Per-Profile Privacy Controls**: Choose ad blocking, third-party cookie blocking, background playback, fingerprint preset, anti-fingerprinting on/off, and custom User-Agent independently for each profile.
+- 🤖 **Login Compatibility Exceptions**: On GitHub, Google/Microsoft/Apple login, and Arkose/DataDome captcha hosts, Sky presents a fully native surface (no fingerprint overrides, privacy-signal globals, user scripts, or JS bridges) so signup flows are not flagged as bot activity. Per-profile toggle, default on.
 - 🕵️ **Private Tabs**: Private mode uses a dedicated WebKit profile on supported versions; cookies and site data are cleared when leaving private mode or switching profiles. Older WebView versions fall back to the shared store.
 - 🔍 **Multi-Engine Search Selector**: Switch instantly between Google, DuckDuckGo, Brave Search, and Bing directly from search settings.
 - 🛡️ **URL Tracking Sanitizer, GPC & Cookie Banner Auto-Decliner**: Automatically strips 75+ tracking parameters (`utm_*`, `fbclid`, `gclid`, `msclkid`, `ttclid`, YouTube `si`, etc.) while preserving signed cloud/OAuth URLs, injects Global Privacy Control (`navigator.globalPrivacyControl = true`) + Do Not Track signals, and auto-declines non-essential GDPR/cookie popups (OneTrust, Cookiebot, Didomi, Quantcast).
@@ -115,7 +116,6 @@ Cookie and site-storage isolation requires WebView 122+. On older WebView versio
 - 🖨️ **Share, Offline QR Code & Save as PDF**: Share sanitized page links, generate zero-dependency offline QR codes for any page or link, print or save pages as PDF via Android's `PrintManager`, and pin web shortcuts to the launcher home screen.
 - 📱 **Desktop Site Mode**: Instant one-tap switcher between mobile and desktop site layouts.
 - 🔎 **In-Page Find & Highlight**: Live text search within web pages featuring match indicators and jump navigation.
-- 🌤️ **Live Local Weather Card**: Zero-permission real-time weather forecasts powered by open-meteo using privacy-respecting IP-based geolocation, complete with temperature toggle (°C/°F) and cache efficiency.
 - 📜 **User Scripts**: Tampermonkey-style userscripts (install by URL with a permission review, or write your own) with `GM_*`/`GM.*` APIs, menu commands, and a native `GM_cookie` API.
 - 💾 **Local-Only Persistence**: Fast Room database with SQLite for bookmarks and history. Zero cloud sync or telemetry.
 - ⬇️ **Native Download Manager**: Integrated download handler with file opening, progress tracking, and clean directory management.

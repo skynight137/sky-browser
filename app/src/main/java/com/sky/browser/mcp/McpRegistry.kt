@@ -127,8 +127,13 @@ object McpRegistry {
         tabs[tabId] = TabWebView(tabId, profileId, isPrivate, webView)
         // Result channel for evaluate_js / page extraction. The interface is
         // inert without a live request id minted by a token-authenticated
-        // MCP call; page JS cannot forge a pending id.
-        runCatching { webView.addJavascriptInterface(McpJsBridge, McpJsBridge.NAME) }
+        // MCP call; page JS cannot forge a pending id. Only injected while
+        // MCP is enabled: an enumerable __skyMcp global on every page is a
+        // bot-detection tell, and auth-compatibility hosts hide it even
+        // then (see WebViewContainer.syncJsBridges).
+        if (McpSettings.state.value.enabled) {
+            runCatching { webView.addJavascriptInterface(McpJsBridge, McpJsBridge.NAME) }
+        }
     }
 
     fun unregisterTab(tabId: String, webView: WebView) {

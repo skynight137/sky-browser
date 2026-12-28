@@ -26,8 +26,6 @@ import com.sky.browser.privacy.PrivacyManager
 import com.sky.browser.privacy.ProfileProxyManager
 import com.sky.browser.privacy.UrlSanitizer
 import com.sky.browser.privacy.WebViewProfileManager
-import com.sky.browser.weather.WeatherRepository
-import com.sky.browser.weather.WeatherUiState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
@@ -371,8 +369,6 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     val httpsMode = MutableStateFlow(preferences.getHttpsMode())
     val enableBackgroundPlay = MutableStateFlow(true)
     val downloadProvider = MutableStateFlow(preferences.getDownloadProvider())
-    val isWeatherOnNewTab = MutableStateFlow(preferences.isWeatherOnNewTab())
-    val isWeatherFahrenheit = MutableStateFlow(preferences.isWeatherFahrenheit())
     val toolbarPosition = MutableStateFlow(preferences.getToolbarPosition())
     val stripTrackingParams = MutableStateFlow(preferences.isStripTrackingParamsEnabled())
     val sendPrivacySignals = MutableStateFlow(preferences.isSendPrivacySignalsEnabled())
@@ -455,29 +451,6 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 },
                 targetTabId = tabId
             ))
-        }
-    }
-
-    // Weather Repository & UI State Flow
-    val weatherRepository = WeatherRepository(application)
-    val weatherUiState: StateFlow<WeatherUiState> = weatherRepository.weatherState
-
-    fun setWeatherOnNewTab(enabled: Boolean) {
-        isWeatherOnNewTab.value = enabled
-        preferences.setWeatherOnNewTab(enabled)
-        if (enabled) refreshWeather(forceNetwork = false)
-    }
-
-    fun setWeatherFahrenheit(fahrenheit: Boolean) {
-        isWeatherFahrenheit.value = fahrenheit
-        preferences.setWeatherFahrenheit(fahrenheit)
-    }
-
-    fun refreshWeather(forceNetwork: Boolean = false) {
-        // Weather lookup reveals approximate location; never fetch in private.
-        if (_isPrivateMode.value) return
-        viewModelScope.launch {
-            weatherRepository.refreshWeather(forceNetwork)
         }
     }
 
@@ -736,9 +709,6 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             }
             repository.initializeDefaultShortcutsIfNeeded("default_personal")
             loadTabsForProfile(_currentProfileId.value)
-            if (isWeatherOnNewTab.value) {
-                weatherRepository.refreshWeather(forceNetwork = false)
-            }
         }
 
         // The settings screen edits the active profile, so keep its privacy toggles in
@@ -1116,6 +1086,8 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                     previous.customUserAgent != ensuredProfile.customUserAgent ||
                     previous.fingerprintSeed != ensuredProfile.fingerprintSeed ||
                     previous.webRtcProtectionEnabled != ensuredProfile.webRtcProtectionEnabled ||
+                    previous.antiFingerprintingEnabled != ensuredProfile.antiFingerprintingEnabled ||
+                    previous.authCompatExceptionsEnabled != ensuredProfile.authCompatExceptionsEnabled ||
                     previous.proxyUrl != ensuredProfile.proxyUrl)
             if (identityChanged && _currentProfileId.value == ensuredProfile.id) {
                 // Wait until the profiles flow reflects the edit before
@@ -1129,6 +1101,8 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                             updated.customUserAgent == ensuredProfile.customUserAgent &&
                             updated.fingerprintSeed == ensuredProfile.fingerprintSeed &&
                             updated.webRtcProtectionEnabled == ensuredProfile.webRtcProtectionEnabled &&
+                            updated.antiFingerprintingEnabled == ensuredProfile.antiFingerprintingEnabled &&
+                            updated.authCompatExceptionsEnabled == ensuredProfile.authCompatExceptionsEnabled &&
                             updated.proxyUrl == ensuredProfile.proxyUrl
                     }
                 }

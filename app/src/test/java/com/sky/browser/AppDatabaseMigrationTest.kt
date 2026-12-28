@@ -42,7 +42,7 @@ class AppDatabaseMigrationTest {
     }
 
     @Test
-    fun migration4To8_preservesProfilesAndAddsPrivacyAndIsolationDefaults() = runBlocking {
+    fun migration4To9_preservesProfilesAndAddsPrivacyAndIsolationDefaults() = runBlocking {
         database = Room.databaseBuilder(
             context,
             AppDatabase::class.java,
@@ -50,7 +50,8 @@ class AppDatabaseMigrationTest {
         )
             .addMigrations(
                 AppDatabase.MIGRATION_4_5, AppDatabase.MIGRATION_5_6,
-                AppDatabase.MIGRATION_6_7, AppDatabase.MIGRATION_7_8
+                AppDatabase.MIGRATION_6_7, AppDatabase.MIGRATION_7_8,
+                AppDatabase.MIGRATION_8_9
             )
             .allowMainThreadQueries()
             .build()
@@ -69,6 +70,11 @@ class AppDatabaseMigrationTest {
         assertTrue("New WebRTC leak shield default must be enabled", profile.webRtcProtectionEnabled)
         assertEquals("", profile.proxyUrl)
         assertEquals(false, profile.requireDeviceAuth)
+        assertTrue("Anti-fingerprinting default must be enabled", profile.antiFingerprintingEnabled)
+        assertTrue(
+            "Auth compatibility exceptions default must be enabled",
+            profile.authCompatExceptionsEnabled
+        )
 
         // v7 adds the userscript tables; a script + GM value round-trip.
         val dao = database!!.userScriptDao()

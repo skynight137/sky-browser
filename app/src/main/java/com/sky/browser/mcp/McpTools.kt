@@ -743,6 +743,15 @@ object McpTools {
             ?: throw McpToolException(
                 "Tab WebView is not loaded yet; navigate or activate it first." + backgroundNote()
             )
+        // Auth/bot-check compatibility hosts hide every JS bridge
+        // (including __skyMcp) from page scripts, so the bridge result
+        // channel cannot work there. Fall back to the evaluateJavascript
+        // value callback: synchronous results only, async scripts get an
+        // honest error instead of a 15s timeout.
+        val pageUrl = onMain { webView.url }
+        if (com.sky.browser.privacy.AuthCompat.isAuthCompatUrl(pageUrl)) {
+            return runJsViaCallback(webView, script)
+        }
         val requestId = McpJsBridge.newRequest()
         val wrapped = """
             (function(){
@@ -772,6 +781,51 @@ object McpTools {
                     else " Sky is in the background and page timers may be paused; " +
                         "bring it to the foreground and retry."
             )
+        val parsed = runCatching { JSONObject(payload) }.getOrNull()
+        parsed?.optString("__mcpError")?.takeIf { it.isNotBlank() }?.let {
+            throw McpToolException("JavaScript error: $it")
+        }
+        return payload
+    }
+
+    private fun runJsViaCallback(webView: android.webkit.WebView, script: String): String {
+        val wrapped = """
+            (function(){
+              try {
+                var r = (function(){ return ($script); })();
+                if (r && typeof r.then === 'function') {
+                  return JSON.stringify({__mcpError:
+                    'async JavaScript is unavailable on auth-compatibility hosts (JS bridges hidden)'});
+                }
+                return typeof r === 'string' ? r
+                  : JSON.stringify(r === undefined ? null : r);
+              } catch(e) {
+                return JSON.stringify({__mcpError: String(e)});
+              }
+            })();
+        """.trimIndent()
+        val latch = CountDownLatch(1)
+        var raw: String? = null
+        onMain {
+            runCatching { webView.onResume() }
+            runCatching { webView.resumeTimers() }
+            webView.evaluateJavascript(wrapped) { value ->
+                raw = value
+                latch.countDown()
+            }
+        }
+        if (!latch.await(JS_TIMEOUT_MS, TimeUnit.MILLISECONDS)) {
+            throw McpToolException(
+                "JavaScript evaluation timed out." +
+                    if (McpRegistry.activityResumed) ""
+                    else " Sky is in the background and page timers may be paused; " +
+                        "bring it to the foreground and retry."
+            )
+        }
+        // evaluateJavascript JSON-encodes the return value.
+        val payload = raw?.let {
+            runCatching { org.json.JSONArray("[$it]").optString(0) }.getOrNull()
+        } ?: throw McpToolException("JavaScript evaluation returned no result.")
         val parsed = runCatching { JSONObject(payload) }.getOrNull()
         parsed?.optString("__mcpError")?.takeIf { it.isNotBlank() }?.let {
             throw McpToolException("JavaScript error: $it")
@@ -2127,8 +2181,11 @@ object McpTools {
         // runs, so navigator.userAgent kept the old value (Redmi live).
         // Apply directly to every registered WebView of the profile and
         // read the setting back as proof. Blank restores preset/default.
-        val presetUa = com.sky.browser.browser.FingerprintPreset
-            .fromString(profile.fingerprintPreset).userAgent
+        val presetUa = com.sky.browser.browser.UserAgentIdentity.derive(
+            com.sky.browser.browser.FingerprintPreset.fromString(profile.fingerprintPreset),
+            null,
+            android.webkit.WebSettings.getDefaultUserAgent(viewModel().getApplication())
+        ).userAgent
         var applied = 0
         var effective: String? = null
         onMain {
@@ -4843,6 +4900,8 @@ object McpTools {
                 .put("blockThirdPartyCookies", profile.blockThirdPartyCookies)
                 .put("backgroundPlayEnabled", profile.backgroundPlayEnabled)
                 .put("webRtcProtectionEnabled", profile.webRtcProtectionEnabled)
+                .put("antiFingerprintingEnabled", profile.antiFingerprintingEnabled)
+                .put("authCompatExceptionsEnabled", profile.authCompatExceptionsEnabled)
                 .put("proxyUrl", McpBatch5.redactProxyUrl(profile.proxyUrl)
                     ?: JSONObject.NULL))
             .put("bookmarks", JSONArray().also { arr ->
@@ -4952,6 +5011,8 @@ object McpTools {
                 blockThirdPartyCookies = p.optBoolean("blockThirdPartyCookies", true),
                 backgroundPlayEnabled = p.optBoolean("backgroundPlayEnabled", true),
                 webRtcProtectionEnabled = p.optBoolean("webRtcProtectionEnabled", true),
+                antiFingerprintingEnabled = p.optBoolean("antiFingerprintingEnabled", true),
+                authCompatExceptionsEnabled = p.optBoolean("authCompatExceptionsEnabled", true),
                 proxyUrl = p.optString("proxyUrl"),
                 requireDeviceAuth = false
             )

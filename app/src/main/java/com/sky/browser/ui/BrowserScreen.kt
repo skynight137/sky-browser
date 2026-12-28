@@ -83,9 +83,6 @@ fun BrowserScreen(
     val enableBackgroundPlay by viewModel.enableBackgroundPlay.collectAsStateWithLifecycle()
     val profileIdentityVersion by viewModel.profileIdentityVersion.collectAsStateWithLifecycle()
     val downloadProvider by viewModel.downloadProvider.collectAsStateWithLifecycle()
-    val isWeatherEnabled by viewModel.isWeatherOnNewTab.collectAsStateWithLifecycle()
-    val isWeatherFahrenheit by viewModel.isWeatherFahrenheit.collectAsStateWithLifecycle()
-    val weatherUiState by viewModel.weatherUiState.collectAsStateWithLifecycle()
     val adBlockExceptions by viewModel.adBlockExceptions.collectAsStateWithLifecycle()
     val quickShortcuts by viewModel.quickShortcuts.collectAsStateWithLifecycle()
     val stripTrackingParams by viewModel.stripTrackingParams.collectAsStateWithLifecycle()
@@ -549,10 +546,6 @@ fun BrowserScreen(
                             bookmarks = if (isPrivateMode) emptyList() else bookmarks,
                             shortcuts = if (isPrivateMode) emptyList() else quickShortcuts,
                             newTabStyle = newTabStyle,
-                            weatherState = weatherUiState,
-                            isWeatherEnabled = isWeatherEnabled && !isPrivateMode,
-                            isWeatherFahrenheit = isWeatherFahrenheit,
-                            onRefreshWeather = { viewModel.refreshWeather(forceNetwork = true) },
                             onNavigate = { viewModel.navigateTo(it) },
                             onAddShortcut = { title, url -> viewModel.addQuickShortcut(title, url) },
                             onEditShortcut = { id, title, url -> viewModel.editQuickShortcut(id, title, url) },
@@ -944,8 +937,6 @@ private fun SettingsOverlay(
         val useMaterialYou by viewModel.useMaterialYou.collectAsStateWithLifecycle()
         val newTabStyle by viewModel.newTabStyle.collectAsStateWithLifecycle()
         val toolbarPosition by viewModel.toolbarPosition.collectAsStateWithLifecycle()
-        val isWeatherEnabled by viewModel.isWeatherOnNewTab.collectAsStateWithLifecycle()
-        val isWeatherFahrenheit by viewModel.isWeatherFahrenheit.collectAsStateWithLifecycle()
         val isAdBlockEnabled by viewModel.isAdBlockEnabled.collectAsStateWithLifecycle()
         val blockThirdPartyCookies by viewModel.blockThirdPartyCookies.collectAsStateWithLifecycle()
         val httpsMode by viewModel.httpsMode.collectAsStateWithLifecycle()
@@ -966,10 +957,6 @@ private fun SettingsOverlay(
             onNewTabStyleChange = remember(viewModel) { { viewModel.setNewTabStyle(it) } },
             toolbarPosition = toolbarPosition,
             onToolbarPositionChange = remember(viewModel) { { viewModel.setToolbarPosition(it) } },
-            isWeatherEnabled = isWeatherEnabled,
-            onToggleWeather = remember(viewModel) { { viewModel.setWeatherOnNewTab(it) } },
-            isWeatherFahrenheit = isWeatherFahrenheit,
-            onToggleWeatherFahrenheit = remember(viewModel) { { viewModel.setWeatherFahrenheit(it) } },
             isAdBlockEnabled = isAdBlockEnabled,
             onToggleAdBlock = remember(viewModel) { { viewModel.setAdBlockEnabled(it) } },
             blockThirdPartyCookies = blockThirdPartyCookies,

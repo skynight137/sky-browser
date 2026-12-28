@@ -371,6 +371,10 @@ fun EditProfileFingerprintDialog(
     var blockThirdPartyCookies by remember { mutableStateOf(profile.blockThirdPartyCookies) }
     var backgroundPlayEnabled by remember { mutableStateOf(profile.backgroundPlayEnabled) }
     var webRtcProtectionEnabled by remember { mutableStateOf(profile.webRtcProtectionEnabled) }
+    var antiFingerprintingEnabled by remember { mutableStateOf(profile.antiFingerprintingEnabled) }
+    var authCompatExceptionsEnabled by remember {
+        mutableStateOf(profile.authCompatExceptionsEnabled)
+    }
     var proxyUrl by remember { mutableStateOf(profile.proxyUrl) }
     var requireDeviceAuth by remember { mutableStateOf(profile.requireDeviceAuth) }
     var currentSeed by remember(profile.fingerprintSeed) { mutableStateOf(profile.fingerprintSeed) }
@@ -523,6 +527,48 @@ fun EditProfileFingerprintDialog(
                     Switch(
                         checked = webRtcProtectionEnabled,
                         onCheckedChange = { webRtcProtectionEnabled = it }
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Anti-fingerprinting", fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                        Text(
+                            "Per-profile canvas/WebGL/audio identity. Off = fully native, " +
+                                "for sites that block modified fingerprints",
+                            fontSize = 10.5.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = antiFingerprintingEnabled,
+                        onCheckedChange = { antiFingerprintingEnabled = it }
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            "Login compatibility exceptions",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                        Text(
+                            "Clean native surface on GitHub, Google/Microsoft/Apple login " +
+                                "and captcha hosts so signup is not flagged as a bot",
+                            fontSize = 10.5.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = authCompatExceptionsEnabled,
+                        onCheckedChange = { authCompatExceptionsEnabled = it }
                     )
                 }
 
@@ -738,6 +784,8 @@ fun EditProfileFingerprintDialog(
                             backgroundPlayEnabled = backgroundPlayEnabled,
                             fingerprintSeed = currentSeed,
                             webRtcProtectionEnabled = webRtcProtectionEnabled,
+                            antiFingerprintingEnabled = antiFingerprintingEnabled,
+                            authCompatExceptionsEnabled = authCompatExceptionsEnabled,
                             proxyUrl = proxyUrl.trim(),
                             requireDeviceAuth = requireDeviceAuth
                         )
