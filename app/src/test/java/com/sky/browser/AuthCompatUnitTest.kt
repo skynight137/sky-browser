@@ -234,7 +234,7 @@ class AuthCompatUnitTest {
         assertTrue(rwh.shouldReissue("https://geo.captcha-delivery.com/x", "HEAD", null, true))
         // Bodies are not exposed to shouldInterceptRequest.
         assertFalse(rwh.shouldReissue("https://github.com/signup", "POST", null, true))
-        // Every host: bot checkers run outside auth-compat too.
+        // PixelScan checker is in scope alongside auth-compat hosts.
         assertTrue(rwh.shouldReissue("https://pixelscan.net/fingerprint-check", "GET", null, true))
         assertTrue(
             rwh.shouldReissue(
@@ -262,8 +262,22 @@ class AuthCompatUnitTest {
                 "https://github.com/ws", "GET", mapOf("Upgrade" to "websocket"), true
             )
         )
-        // Header stripping is independent of the auth-compat toggle.
-        assertTrue(rwh.shouldReissue("https://github.com/signup", "GET", null, false))
+        // Auth-compat toggle off: no re-issue even on auth hosts.
+        assertFalse(rwh.shouldReissue("https://github.com/signup", "GET", null, false))
+        // Narrow scope: general hosts stay on Chromium untouched
+        // (meta.com broke dev-65 when every host was re-issued).
+        for (u in listOf(
+            "https://meta.com/", "https://www.facebook.com/",
+            "https://www.instagram.com/", "https://x.com/",
+            "https://www.google.com/", "https://example.com/"
+        )) {
+            assertFalse(rwh.shouldReissue(u, "GET", null, true, isForMainFrame = true))
+            assertFalse(
+                rwh.shouldReissue(
+                    u, "GET", mapOf("Sec-Fetch-Dest" to "empty"), true
+                )
+            )
+        }
     }
 
     @Test

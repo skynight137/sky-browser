@@ -37,6 +37,16 @@ Latest release.
   Set-Cookie (captured to jar per hop instead).
 - [x] Emulator e2e: encoded signed link + redirect chain loads;
   httpbin header still stripped on script/fetch.
+
+## Fix — header strip narrowed to auth-compat + PixelScan (after dev-65)
+
+- [ ] meta.com failed ("This page isn't available") with all-host
+  re-issue; other WebView apps loaded it. Re-issue now only on
+  auth-compat hosts (exception enabled) + pixelscan.net; meta.com,
+  facebook.com, instagram.com, x.com, google.com and signed
+  redirectors stay on Chromium untouched.
+- [ ] Emulator e2e sweep: meta/facebook/instagram/x/github/google +
+  signed redirector load; PixelScan/auth-compat strip regression.
 ## Item 3 — profile bundle export/import with cookies
 
 - [x] DB v12 `visited_hosts` recorded on navigation (history write),

@@ -23,9 +23,13 @@ import java.net.URL
  *    still honours that API.
  * 2. [reissueWithoutHeader] is the fallback for WebView builds where
  *    the header is sent anyway: safe GET/HEAD document/script/fetch
- *    requests on every host are re-issued without the header, preserving the other
- *    request headers and the profile's cookies, and capturing
- *    Set-Cookie back into the profile jar.
+ *    requests are re-issued without the header ONLY on auth-compat
+ *    hosts (when that exception is enabled) and pixelscan.net, the
+ *    checker the strip was proven against. Every other host stays on
+ *    Chromium untouched: re-issuing all hosts through the platform
+ *    stack broke cookie/header/redirect-sensitive sites (l.meta.ai
+ *    signed links dev-54, meta.com "This page isn't available"
+ *    dev-65) that load fine in other WebView apps.
  *
  * Honest limits: POST/PUT bodies are not exposed to
  * shouldInterceptRequest, so non-GET/HEAD requests cannot be re-issued
@@ -73,14 +77,19 @@ object RequestedWithHeader {
     }
 
     /**
-     * Only safe, bodyless requests are re-issued, on every host: layer 1
-     * proved a no-op on current WebView builds (header still present on
-     * httpbin, dev-52 emulator), and bot checkers run on arbitrary hosts
-     * (PixelScan automated-behavior), not only auth-compat ones.
+     * Only safe, bodyless requests are re-issued, and only where the
+     * strip is the point: auth-compat hosts (github.com signup +
+     * DataDome, Google/Microsoft/Apple login, Arkose/DataDome — with
+     * the auth-compat exception enabled) and pixelscan.net. Layer 1
+     * proved a no-op on current WebView builds (header still present
+     * on httpbin, dev-52 emulator), but re-issuing every host through
+     * the platform HTTP stack changed TLS/header fingerprint, cookie
+     * forwarding and redirect handling enough to break meta.com and
+     * signed redirectors that other WebView apps load fine. General
+     * browsing therefore stays on Chromium byte-for-byte; the header
+     * may still be sent there — honest scope, compatibility first.
      * Media/image/font/download destinations stay on Chromium so
-     * streaming, range requests and the download listener keep working;
-     * document/script/style/fetch/worker traffic — what bot scripts
-     * actually read — is stripped.
+     * streaming, range requests and the download listener keep working.
      */
     fun shouldReissue(
         url: String?,
@@ -93,6 +102,15 @@ object RequestedWithHeader {
         if (m != "GET" && m != "HEAD") return false
         val u = url ?: return false
         if (!u.startsWith("https://") && !u.startsWith("http://")) return false
+        // Narrow scope (see doc): auth-compat hosts with the exception
+        // enabled, plus the PixelScan checker. All other hosts —
+        // meta.com, facebook.com, instagram.com, x.com, google.com,
+        // signed redirectors — stay on Chromium untouched.
+        val host = hostOf(u) ?: return false
+        val inScope = (authCompatExceptionsEnabled &&
+            AuthCompat.isAuthCompatHost(host)) ||
+            host == "pixelscan.net" || host.endsWith(".pixelscan.net")
+        if (!inScope) return false
         val byLower = headers.orEmpty().mapKeys { it.key.lowercase() }
         // Range/media and websocket upgrades must stay on Chromium.
         if ("range" in byLower || "upgrade" in byLower) return false
