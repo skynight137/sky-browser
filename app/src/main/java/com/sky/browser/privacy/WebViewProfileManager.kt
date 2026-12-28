@@ -477,6 +477,24 @@ object WebViewProfileManager {
         return profile.cookieManager.also { cookieManagerCache[profileId] = it }
     }
 
+    /**
+     * CookieManager for a profile that may never have had a WebView
+     * (fresh bundle import, export of a never-opened profile).
+     * Profile.cookieManager NPEs inside WebView for a profile created
+     * via ProfileStore alone; attaching a throwaway WebView to the
+     * profile initializes it. Main thread only.
+     */
+    fun cookieManagerForCreating(context: Context, profileId: String): CookieManager {
+        runCatching { return cookieManagerFor(profileId) }
+        val webView = WebView(context)
+        try {
+            applyToWebView(webView, profileId)
+            return configureCookies(webView, profileId, blockThirdPartyCookies = true)
+        } finally {
+            runCatching { webView.destroy() }
+        }
+    }
+
     private fun clearProfileObject(profile: Profile) {
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) return
         try {

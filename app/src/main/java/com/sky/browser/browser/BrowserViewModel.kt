@@ -1190,7 +1190,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         )
         val cookies = withContext(Dispatchers.Main) {
             com.sky.browser.data.ProfileBundle.collectCookies(
-                WebViewProfileManager.cookieManagerFor(profileId), hosts
+                WebViewProfileManager.cookieManagerForCreating(context, profileId), hosts
             )
         }
         val json = com.sky.browser.data.ProfileBundle.buildProfileJson(
@@ -1268,7 +1268,8 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         repository.importBundleRows(parsed)
         val restored = withContext(Dispatchers.Main) {
             com.sky.browser.data.ProfileBundle.restoreCookies(
-                WebViewProfileManager.cookieManagerFor(created.id), parsed.cookies
+                WebViewProfileManager.cookieManagerForCreating(context, created.id),
+                parsed.cookies
             )
         }
         return ProfileBundleImportResult(
