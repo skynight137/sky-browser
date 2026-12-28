@@ -21,6 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
@@ -94,6 +95,8 @@ fun BrowserScreen(
     val canReopenClosedTab by viewModel.canReopenClosedTab.collectAsStateWithLifecycle()
     val pendingProfileAuth by viewModel.pendingProfileAuth.collectAsStateWithLifecycle()
     val pendingExternalApp by viewModel.pendingExternalAppRequest
+        .collectAsStateWithLifecycle()
+    val pendingDownload by viewModel.pendingDownloadRequest
         .collectAsStateWithLifecycle()
     val privateFingerprintSeed by viewModel.privateFingerprintSeed.collectAsStateWithLifecycle()
     val activeMediaTabId by MediaSessionManager.activeMediaTabId.collectAsStateWithLifecycle()
@@ -943,6 +946,38 @@ fun BrowserScreen(
 
     // External link/intent held in Sky (toggle OFF): nothing has left
     // Sky yet; the user picks what happens.
+    pendingDownload?.let { pending ->
+        AlertDialog(
+            onDismissRequest = { viewModel.cancelPendingDownload() },
+            title = { Text("Download file?") },
+            text = {
+                Column {
+                    Text(pending.filename, fontWeight = FontWeight.SemiBold)
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        "Size: " + com.sky.browser.browser.DownloadConfirmGate
+                            .formatSize(pending.sizeBytes)
+                    )
+                    Text("Source: ${pending.sourceLabel}")
+                    Text(
+                        "Type: ${pending.mimetype.ifBlank { "application/octet-stream" }}"
+                    )
+                    Text("Via: ${pending.providerLabel}")
+                }
+            },
+            confirmButton = {
+                Button(onClick = { viewModel.confirmPendingDownload() }) {
+                    Text("Download")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { viewModel.cancelPendingDownload() }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
     pendingExternalApp?.let { pending ->
         AlertDialog(
             onDismissRequest = { viewModel.dismissPendingExternalApp() },
@@ -1071,6 +1106,11 @@ private fun SettingsOverlay(
             openExternalAppEnabled = openExternalAppEnabled,
             onToggleOpenExternalApp = remember(viewModel) {
                 { viewModel.setOpenExternalAppEnabled(it) }
+            },
+            confirmDownloadEnabled = viewModel.confirmDownloadEnabled
+                .collectAsStateWithLifecycle().value,
+            onToggleConfirmDownload = remember(viewModel) {
+                { viewModel.setConfirmDownloadEnabled(it) }
             },
             onOpenRepository = remember(viewModel) {
                 {

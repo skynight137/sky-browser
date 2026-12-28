@@ -24,6 +24,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
@@ -71,6 +72,8 @@ fun SettingsScreen(
     onPageTextZoomChange: (Int) -> Unit = {},
     openExternalAppEnabled: Boolean = true,
     onToggleOpenExternalApp: (Boolean) -> Unit = {},
+    confirmDownloadEnabled: Boolean = true,
+    onToggleConfirmDownload: (Boolean) -> Unit = {},
     onOpenRepository: () -> Unit = {},
     onOpenClearData: () -> Unit,
     onDismiss: () -> Unit,
@@ -108,7 +111,7 @@ fun SettingsScreen(
     )
     val showNewTab = matches("new tab page layout style home")
     val showMedia = matches("media background playback play youtube audio video")
-    val showDownloads = matches("downloads download provider external manager 1dm adm idm open links external apps intent tel mailto")
+    val showDownloads = matches("downloads download provider external manager 1dm adm idm open links external apps intent tel mailto confirm download prompt")
     val showDefaultBrowser = matches("default browser open links role")
     val showPrivacy1 = matches("privacy security ad tracker blocker block third party cookies")
     val showPrivacy2 = matches(
@@ -679,6 +682,38 @@ fun SettingsScreen(
                             Switch(
                                 checked = openExternalAppEnabled,
                                 onCheckedChange = onToggleOpenExternalApp
+                            )
+                        }
+                        HorizontalDivider(
+                            modifier = Modifier.padding(vertical = 12.dp),
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)
+                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Confirm Downloads",
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = if (confirmDownloadEnabled) {
+                                        "Ask before downloading: file name, size " +
+                                            "and source are shown first"
+                                    } else {
+                                        "Downloads start immediately without asking"
+                                    },
+                                    fontSize = 11.5.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Switch(
+                                checked = confirmDownloadEnabled,
+                                onCheckedChange = onToggleConfirmDownload,
+                                modifier = Modifier.testTag("confirm_download_switch")
                             )
                         }
                     }

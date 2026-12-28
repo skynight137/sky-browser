@@ -217,7 +217,9 @@ synthetic touch events plus the equivalent scroll (native fling physics
 are not reproduced). `zoom` is WebView text zoom (percent 25..500); the
 layout viewport width does not change. `media_control` play can be
 refused by autoplay policy, especially backgrounded — the refusal is
-reported as `playError`, never faked. `download_manage` pause/resume
+reported as `playError`, never faked. `download` bypasses the Confirm Downloads prompt (explicit operator
+action; page-initiated downloads confirm by default, Settings →
+Downloads). `download_manage` pause/resume
 report `supported:false` (Android DownloadManager has no public pause
 API); cancel/delete remove the record and owned file, same as the app
 UI. `tab_duplicate` opens the same URL in a new tab; scroll/form state

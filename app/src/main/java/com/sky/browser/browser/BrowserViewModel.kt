@@ -372,6 +372,29 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     val pageTextZoom = MutableStateFlow(preferences.getDefaultTextZoom())
     val openExternalAppEnabled =
         MutableStateFlow(preferences.isOpenExternalAppEnabled())
+    val confirmDownloadEnabled =
+        MutableStateFlow(preferences.isConfirmDownloadEnabled())
+
+    /** A page-initiated download held for user confirmation. */
+    data class PendingDownloadRequest(
+        val url: String,
+        val userAgent: String,
+        val contentDisposition: String,
+        val mimetype: String,
+        val contentLength: Long,
+        val originatingTabId: String?,
+        val originatingProfileId: String?,
+        val isPrivateOrigin: Boolean?,
+        val filename: String,
+        val sizeBytes: Long,
+        val sourceLabel: String,
+        val providerLabel: String
+    )
+
+    private val _pendingDownloadRequest =
+        MutableStateFlow<PendingDownloadRequest?>(null)
+    val pendingDownloadRequest: StateFlow<PendingDownloadRequest?> =
+        _pendingDownloadRequest.asStateFlow()
 
     /**
      * An external link/intent held inside Sky because the external-app
@@ -539,6 +562,28 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         openExternalAppEnabled.value = enabled
         preferences.setOpenExternalAppEnabled(enabled)
         if (enabled) _pendingExternalAppRequest.value = null
+    }
+
+    fun setConfirmDownloadEnabled(enabled: Boolean) {
+        confirmDownloadEnabled.value = enabled
+        preferences.setConfirmDownloadEnabled(enabled)
+        if (!enabled) _pendingDownloadRequest.value = null
+    }
+
+    fun confirmPendingDownload() {
+        val pending = _pendingDownloadRequest.value ?: return
+        _pendingDownloadRequest.value = null
+        performDownloadRequest(
+            pending.url, pending.userAgent, pending.contentDisposition,
+            pending.mimetype, pending.contentLength, pending.originatingTabId,
+            pending.originatingProfileId, pending.isPrivateOrigin
+        )
+    }
+
+    fun cancelPendingDownload() {
+        if (_pendingDownloadRequest.value == null) return
+        _pendingDownloadRequest.value = null
+        Toast.makeText(context, "Download cancelled", Toast.LENGTH_SHORT).show()
     }
 
     fun setPageTextZoom(zoomPercent: Int) {
@@ -2692,6 +2737,54 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
      * that the file itself lands in the public Downloads folder.
      */
     fun handleDownloadRequest(
+        url: String,
+        userAgent: String,
+        contentDisposition: String,
+        mimetype: String,
+        contentLength: Long,
+        originatingTabId: String? = null,
+        originatingProfileId: String? = null,
+        isPrivateOrigin: Boolean? = null,
+        requireConfirmation: Boolean = true
+    ) {
+        if (DownloadConfirmGate.shouldConfirm(
+                confirmDownloadEnabled.value, requireConfirmation, url
+            )
+        ) {
+            val resolvedMime = mimetype.ifBlank { "application/octet-stream" }
+            _pendingDownloadRequest.value = PendingDownloadRequest(
+                url = url,
+                userAgent = userAgent,
+                contentDisposition = contentDisposition,
+                mimetype = mimetype,
+                contentLength = contentLength,
+                originatingTabId = originatingTabId,
+                originatingProfileId = originatingProfileId,
+                isPrivateOrigin = isPrivateOrigin,
+                filename = URLUtil.guessFileName(
+                    url.substringBefore('?').ifBlank { url },
+                    contentDisposition, resolvedMime
+                ),
+                sizeBytes = DownloadConfirmGate.estimatedSizeBytes(url, contentLength),
+                sourceLabel = DownloadConfirmGate.sourceLabel(url),
+                providerLabel = if (
+                    url.startsWith("data:", ignoreCase = true) ||
+                    url.startsWith("blob:", ignoreCase = true)
+                ) {
+                    "Built-in manager"
+                } else {
+                    downloadProvider.value.displayName
+                }
+            )
+            return
+        }
+        performDownloadRequest(
+            url, userAgent, contentDisposition, mimetype, contentLength,
+            originatingTabId, originatingProfileId, isPrivateOrigin
+        )
+    }
+
+    private fun performDownloadRequest(
         url: String,
         userAgent: String,
         contentDisposition: String,
