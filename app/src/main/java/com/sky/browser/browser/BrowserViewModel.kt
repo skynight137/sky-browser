@@ -1148,6 +1148,153 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         performDeleteProfile(profileId)
     }
 
+
+    data class ProfileBundleImportResult(
+        val profileId: String,
+        val displayName: String,
+        val bookmarks: Int,
+        val history: Int,
+        val tabs: Int,
+        val shortcuts: Int,
+        val cookiesRestored: Int
+    )
+
+    /**
+     * Builds the password-encrypted `.skyprofile.zip` bundle for one
+     * profile, cookies included (see ProfileBundle for the format and
+     * the Android cookie-attribute limits). Caller gates locked
+     * profiles; private session can never be exported.
+     */
+    suspend fun exportProfileBundleBytes(
+        profileId: String,
+        password: CharArray
+    ): ByteArray {
+        require(profileId != WebViewProfileManager.PRIVATE_PROFILE_ID) {
+            "Private session cannot be exported"
+        }
+        val profile = repository.getProfile(profileId)
+            ?: throw IllegalArgumentException("Profile not found")
+        val bookmarks = repository.getBookmarks(profileId).first()
+        val history = repository.getHistory(profileId).first()
+        val tabs = repository.getTabsForProfile(profileId).first()
+        val shortcuts = repository.getCustomShortcuts(profileId).first()
+        val exceptions = repository.exceptions.first()
+            .filter { it.profileId == profileId }
+        val overrides = repository.forceTextSelectionOverrides.first()
+            .filter { it.profileId == profileId }
+        val visitedHosts = repository.getVisitedHosts(profileId)
+        val hosts = com.sky.browser.data.ProfileBundle.collectHosts(
+            urls = history.map { it.url } + bookmarks.map { it.url } +
+                tabs.map { it.url } + shortcuts.map { it.url },
+            visitedHosts = visitedHosts.map { it.host }
+        )
+        val cookies = withContext(Dispatchers.Main) {
+            com.sky.browser.data.ProfileBundle.collectCookies(
+                WebViewProfileManager.cookieManagerFor(profileId), hosts
+            )
+        }
+        val json = com.sky.browser.data.ProfileBundle.buildProfileJson(
+            profile, bookmarks, history, tabs, shortcuts,
+            exceptions, overrides, visitedHosts, cookies
+        )
+        return withContext(Dispatchers.IO) {
+            com.sky.browser.data.ProfileBundle.encryptBundle(
+                json.toString().toByteArray(Charsets.UTF_8), password
+            )
+        }
+    }
+
+    /** UI wrapper: locked profiles authenticate first, like edit/delete. */
+    fun exportProfileBundle(
+        profileId: String,
+        password: CharArray,
+        onResult: (ByteArray?, String?) -> Unit
+    ) {
+        val profile = profiles.value.firstOrNull { it.id == profileId }
+        if (profile != null && isProfileLocked(profileId)) {
+            requestProfileAuth(profile, "export") {
+                exportProfileBundle(profileId, password, onResult)
+            }
+            return
+        }
+        viewModelScope.launch {
+            runCatching { exportProfileBundleBytes(profileId, password) }
+                .onSuccess { onResult(it, null) }
+                .onFailure { onResult(null, it.message ?: "Export failed") }
+            password.fill('\u0000')
+        }
+    }
+
+    /**
+     * Imports a bundle as a NEW profile (current profile untouched),
+     * restoring rows and cookies into the new profile's jar. The
+     * imported profile starts unlocked even if the source was locked.
+     */
+    suspend fun importProfileBundleBytes(
+        bundleBytes: ByteArray,
+        password: CharArray
+    ): ProfileBundleImportResult {
+        val plain = withContext(Dispatchers.IO) {
+            com.sky.browser.data.ProfileBundle.decryptBundle(bundleBytes, password)
+        }
+        val root = org.json.JSONObject(plain.toString(Charsets.UTF_8))
+        val p = root.optJSONObject("profile") ?: org.json.JSONObject()
+        val created = repository.createProfile(
+            displayName = p.optString("displayName", "Imported").take(80)
+                .ifBlank { "Imported" },
+            iconName = p.optString("iconName", "person"),
+            colorHex = p.optString("colorHex", "#3B82F6"),
+            fingerprintPreset = p.optString("fingerprintPreset", "DEFAULT"),
+            customUserAgent = p.optString("customUserAgent"),
+            adBlockEnabled = p.optBoolean("adBlockEnabled", true),
+            blockThirdPartyCookies = p.optBoolean("blockThirdPartyCookies", true),
+            backgroundPlayEnabled = p.optBoolean("backgroundPlayEnabled", true),
+            webRtcProtectionEnabled = p.optBoolean("webRtcProtectionEnabled", true),
+            antiFingerprintingEnabled = p.optBoolean("antiFingerprintingEnabled", true),
+            authCompatExceptionsEnabled = p.optBoolean("authCompatExceptionsEnabled", true),
+            hardwareNoiseEnabled = p.optBoolean("hardwareNoiseEnabled", false),
+            forceTextSelectionEnabled = p.optBoolean("forceTextSelectionEnabled", false),
+            proxyUrl = p.optString("proxyUrl"),
+            requireDeviceAuth = false
+        )
+        val seed = p.optLong("fingerprintSeed", 0L)
+        if (seed != 0L) {
+            repository.updateProfileFields(created.id) {
+                it.copy(fingerprintSeed = seed, requireDeviceAuth = false)
+            }
+        }
+        val parsed = com.sky.browser.data.ProfileBundle
+            .parseProfileJson(root, created.id)
+        repository.importBundleRows(parsed)
+        val restored = withContext(Dispatchers.Main) {
+            com.sky.browser.data.ProfileBundle.restoreCookies(
+                WebViewProfileManager.cookieManagerFor(created.id), parsed.cookies
+            )
+        }
+        return ProfileBundleImportResult(
+            profileId = created.id,
+            displayName = created.displayName,
+            bookmarks = parsed.bookmarks.size,
+            history = parsed.history.size,
+            tabs = parsed.tabs.size,
+            shortcuts = parsed.shortcuts.size,
+            cookiesRestored = restored
+        )
+    }
+
+    fun importProfileBundle(
+        bundleBytes: ByteArray,
+        password: CharArray,
+        onResult: (ProfileBundleImportResult?, String?) -> Unit
+    ) {
+        viewModelScope.launch {
+            runCatching { importProfileBundleBytes(bundleBytes, password) }
+                .onSuccess { onResult(it, null) }
+                .onFailure { onResult(null, it.message ?: "Import failed") }
+            password.fill('\u0000')
+        }
+    }
+
     private fun performDeleteProfile(profileId: String) {
         unlockedProfileIds.remove(profileId)
         _recentlyClosedTabs.update { list -> list.filterNot { it.profileId == profileId } }

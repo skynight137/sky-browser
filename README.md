@@ -90,6 +90,7 @@ are recreated when it changes.
 - **Background media playback** — on/off per profile.
 - **Anti-fingerprinting** — on/off per profile. Off = fully native surface (no overrides, globals, or privacy-signal headers).
 - **Login compatibility exceptions** — clean native surface on GitHub, Google/Microsoft/Apple login and Arkose/DataDome hosts; default on. Sky also suppresses WebView's `X-Requested-With: com.sky.browser` app-identifier header (stock Chrome never sends it); safe GET/HEAD document/script/fetch requests on every host are re-issued without it where Chromium still adds it (media/image/font/download traffic stays on Chromium). Redirector/signed navigation links (l.meta.ai, l.facebook.com, t.co, encoded-target or signature query parameters) are never re-issued — they fall through to Chromium untouched so the signed URL, redirect chain and cookies stay byte-for-byte intact. POST bodies and websockets cannot be re-issued, so those still carry the header on such WebView builds.
+- **Profile bundle export/import** — Profile Manager export icon creates a password-encrypted `.skyprofile.zip` (AES-256-GCM, PBKDF2-HmacSHA256; Sky format, not WinZip-AES) with settings, bookmarks, history, tabs, shortcuts, site exceptions, visited hosts and **cookies** from that profile's jar; Import restores it as a new profile with cookies. Android only exposes cookie name=value per host, so restored cookies are host-only `Path=/` with a synthesized 1-year expiry (domain/path/HttpOnly/SameSite cannot be restored). Download records/files and the device-auth lock are not included; imported profiles start unlocked.
 - **Force text selection** — per-profile toggle (Profile → Edit) plus a per-site override in Privacy Shield; the site choice wins in either direction. Forces `user-select: text !important` and neutralizes copy/cut/context-menu/select-start blockers on sites that disable selection. Default off.
 - **Hardware noise (experimental)** — seeded canvas/WebGL/audio perturbation; default off because checkers flag noise as masking.
 - **Clear cookies & site data** — clears one profile without touching the others.
@@ -215,7 +216,7 @@ graph TD
 - **Language:** 100% [Kotlin](https://kotlinlang.org/) with Coroutines & StateFlow
 - **UI Framework:** [Jetpack Compose](https://developer.android.com/jetpack/compose) with Material Design 3 (M3)
 - **Web Rendering:** Android System WebView with AndroidX WebKit (`ProfileStore`, `WebViewCompat.setProfile`, `DOCUMENT_START_SCRIPT`)
-- **Data Persistence:** [Room Database](https://developer.android.com/training/data-storage/room) with SQLite (schema v11, per-profile privacy fields)
+- **Data Persistence:** [Room Database](https://developer.android.com/training/data-storage/room) with SQLite (schema v12, per-profile privacy fields)
 - **Architecture Pattern:** MVVM (Model-View-ViewModel) + Unidirectional Data Flow (UDF)
 - **Optimization:** R8 full-mode shrinking, ProGuard optimization, resource stripping
 

@@ -21,9 +21,10 @@ import com.sky.browser.data.model.*
         DismissedShortcut::class,
         UserScriptEntity::class,
         UserScriptValueEntity::class,
-        SiteForceTextSelection::class
+        SiteForceTextSelection::class,
+        VisitedHost::class
     ],
-    version = 11,
+    version = 12,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -37,6 +38,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun privacyDao(): PrivacyDao
     abstract fun userScriptDao(): UserScriptDao
     abstract fun forceTextSelectionDao(): ForceTextSelectionDao
+    abstract fun visitedHostDao(): VisitedHostDao
 
     companion object {
         @Volatile
@@ -128,6 +130,30 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        internal val MIGRATION_11_12 = object : Migration(11, 12) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `visited_hosts` (" +
+                        "`profileId` TEXT NOT NULL, `host` TEXT NOT NULL, " +
+                        "`lastVisitedAt` INTEGER NOT NULL, `visitCount` INTEGER NOT NULL, " +
+                        "PRIMARY KEY(`profileId`, `host`))"
+                )
+                // Backfill from existing history so bundle export finds
+                // cookies for hosts visited before v12 existed.
+                db.execSQL(
+                    "INSERT OR IGNORE INTO visited_hosts (profileId, host, lastVisitedAt, visitCount) " +
+                        "SELECT profileId, " +
+                        "LOWER(SUBSTR(SUBSTR(url, INSTR(url, '://') + 3), 1, " +
+                        "CASE WHEN INSTR(SUBSTR(url, INSTR(url, '://') + 3), '/') > 0 " +
+                        "THEN INSTR(SUBSTR(url, INSTR(url, '://') + 3), '/') - 1 " +
+                        "ELSE LENGTH(SUBSTR(url, INSTR(url, '://') + 3)) END)), " +
+                        "MAX(visitedAt), COUNT(*) FROM history_entries " +
+                        "WHERE url LIKE 'http://%' OR url LIKE 'https://%' " +
+                        "GROUP BY profileId, 2"
+                )
+            }
+        }
+
         fun getDatabase(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -135,7 +161,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "lightweight_browser.db"
                 )
-                    .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11)
+                    .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12)
                     .fallbackToDestructiveMigration()
                     .build()
                 INSTANCE = instance

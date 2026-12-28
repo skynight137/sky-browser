@@ -43,7 +43,8 @@ class McpUnitTest {
                 "device_info", "print_to_pdf", "find_elements", "assert",
                 "trace", "coverage", "memory_snapshot", "cpu_throttle",
                 "network_throttle", "offline_mode", "clear_all_data",
-                "export_profile", "import_profile", "tab_group",
+                "export_profile", "import_profile", "export_profile_bundle",
+                "import_profile_bundle", "tab_group",
                 "reading_list", "share_page", "voice_search", "qr_scan",
                 "extract_links", "extract_images", "extract_tables",
                 "extract_metadata", "form_fill", "swipe", "zoom",
@@ -54,7 +55,7 @@ class McpUnitTest {
             ),
             names
         )
-        assertEquals(112, names.size)
+        assertEquals(114, names.size)
     }
 
     @Test

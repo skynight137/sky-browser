@@ -740,6 +740,14 @@ fun BrowserScreen(
                 onRequestEditProfile = { profile, openEditor ->
                     viewModel.requestProfileAuth(profile, "edit", openEditor)
                 },
+                onExportProfileBundle = { profileId, password, result ->
+                    viewModel.exportProfileBundle(profileId, password, result)
+                },
+                onImportProfileBundle = { bytes, password, result ->
+                    viewModel.importProfileBundle(bytes, password) { imported, error ->
+                        result(imported?.displayName, error)
+                    }
+                },
                 onDismiss = { viewModel.dismissSheet() }
             )
         } else if (activeSheet == ActiveSheet.PRIVACY_SHIELD) {

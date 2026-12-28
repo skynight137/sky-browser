@@ -37,3 +37,17 @@ Latest release.
   Set-Cookie (captured to jar per hop instead).
 - [ ] Emulator e2e: encoded signed link + redirect chain loads;
   httpbin header still stripped on script/fetch.
+## Item 3 — profile bundle export/import with cookies
+
+- [x] DB v12 `visited_hosts` recorded on navigation (history write),
+  backfilled from history; cleared with history/profile delete.
+- [x] `.skyprofile.zip`: manifest.json + AES-256-GCM payload,
+  PBKDF2-HmacSHA256 310k, password min 8 + confirm in UI.
+- [x] Cookie hosts from history/bookmarks/tabs/shortcuts +
+  visited_hosts; per-profile CookieManager collect/restore.
+- [x] Profile Manager export (auth-gated for locked) + Import;
+  import always new unlocked profile, downloads/lock excluded.
+- [x] MCP `export_profile_bundle`/`import_profile_bundle`
+  (114 tools, evaluate_js + cookies opt-ins).
+- [ ] Emulator round-trip: cookie set → export → import new
+  profile → cookie back; wrong password fails cleanly.

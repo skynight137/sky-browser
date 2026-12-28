@@ -70,6 +70,21 @@ data class SiteForceTextSelection(
     val addedAt: Long = System.currentTimeMillis()
 )
 
+/**
+ * Host this profile has navigated to (schema v12). Recorded on every
+ * history write so profile-bundle export can ask the profile's
+ * CookieManager for every host that may hold cookies — Android exposes
+ * cookies only per URL, there is no "list all cookies" API. Private
+ * sessions never record hosts.
+ */
+@Entity(tableName = "visited_hosts", primaryKeys = ["profileId", "host"])
+data class VisitedHost(
+    val profileId: String,
+    val host: String,
+    val lastVisitedAt: Long = System.currentTimeMillis(),
+    val visitCount: Int = 1
+)
+
 @Entity(tableName = "browser_tabs")
 data class BrowserTab(
     @PrimaryKey val id: String,

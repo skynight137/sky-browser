@@ -199,6 +199,21 @@ interface ForceTextSelectionDao {
 }
 
 @Dao
+interface VisitedHostDao {
+    @Query("SELECT * FROM visited_hosts WHERE profileId = :profileId ORDER BY lastVisitedAt DESC")
+    suspend fun getHostsForProfile(profileId: String): List<VisitedHost>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertHost(host: VisitedHost)
+
+    @Query("DELETE FROM visited_hosts WHERE profileId = :profileId")
+    suspend fun deleteHostsForProfile(profileId: String)
+
+    @Query("DELETE FROM visited_hosts")
+    suspend fun deleteAllHosts()
+}
+
+@Dao
 interface DismissedShortcutDao {
     @Query("SELECT url FROM dismissed_shortcuts WHERE profileId = :profileId")
     fun getDismissedUrlsForProfile(profileId: String): Flow<List<String>>

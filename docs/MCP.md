@@ -41,7 +41,7 @@ and token.
 
 ## Tools
 
-112 tools: `list_tabs`, `open_tab`, `close_tab`, `navigate`, `reload`, `back`,
+114 tools: `list_tabs`, `open_tab`, `close_tab`, `navigate`, `reload`, `back`,
 `forward`, `get_page_text`, `get_html`, `screenshot` (PNG, downscaled,
 size-capped), `evaluate_js`, `list_profiles`, `switch_profile`,
 `get_cookies`, `set_cookies`, `activate_tab`, `click`, `type_text`, `scroll`,
@@ -62,7 +62,7 @@ size-capped), `evaluate_js`, `list_profiles`, `switch_profile`,
 `device_info`, `print_to_pdf`, `find_elements`, `assert`, `trace`,
 `coverage`, `memory_snapshot`, `cpu_throttle`, `network_throttle`,
 `offline_mode`, `clear_all_data`, `export_profile`, `import_profile`,
-`tab_group`, `reading_list`, `share_page`, `voice_search`, `qr_scan`,
+`export_profile_bundle`, `import_profile_bundle`, `tab_group`, `reading_list`, `share_page`, `voice_search`, `qr_scan`,
 `extract_links`, `extract_images`, `extract_tables`, `extract_metadata`,
 `form_fill`, `swipe`, `zoom`, `media_control`, `download_manage`,
 `tab_duplicate`, `selection`, `http_request`, `ssl_info`, `create_profile`,
@@ -73,7 +73,9 @@ Interaction/config tools (`click`, `type_text`, `upload_file`, `press_key`,
 `translate`, `set_proxy`, `set_user_agent`, `clear_data`,
 `intercept_request`, `emulate_device`, `set_geolocation`, `set_timezone`,
 `get_clipboard`, `set_clipboard`, `dialog_handle`, `cpu_throttle`, `network_throttle`, `offline_mode`,
-`clear_all_data`, `export_profile`, `import_profile`, `tab_group`,
+`clear_all_data`, `export_profile`, `import_profile`,
+`export_profile_bundle`, `import_profile_bundle` (both also need the
+cookies opt-in), `tab_group`,
 `reading_list` mutations, `share_page`, `voice_search`, `qr_scan`,
 `form_fill`, `swipe`, `zoom` changes, `media_control` actions,
 `download_manage` mutations, `tab_duplicate`, `selection` mutations,
@@ -181,7 +183,18 @@ tabs only with `includeTabs=true`, active tab kept).
 `export_profile`/`import_profile` move settings/bookmarks/history/
 tabs/shortcuts/blocked domains as JSON; cookies, fingerprint seed,
 device-auth lock and proxy credentials are never exported, and import
-always creates a new profile. `tab_group` groups are MCP-managed
+always creates a new profile. `export_profile_bundle`/
+`import_profile_bundle` move the same data **plus cookies** (and site
+exceptions, force-selection overrides, visited hosts, fingerprint
+seed, proxy) as a password-encrypted `.skyprofile.zip` in app
+Downloads (AES-256-GCM + PBKDF2-HmacSHA256, Sky format — not
+WinZip-AES); both require the `evaluate_js` **and** cookies opt-ins,
+export is current-profile only, import always creates a new unlocked
+profile. Cookie hosts come from history/bookmarks/tabs/shortcuts plus
+the per-profile `visited_hosts` table recorded on navigation.
+Android exposes only cookie name=value per host, so restored cookies
+are host-only `Path=/` with a synthesized 1-year expiry;
+domain/path/HttpOnly/SameSite attributes cannot be restored. `tab_group` groups are MCP-managed
 metadata persisted per profile (no native tab-group UI yet; dead tab
 ids pruned). `reading_list` is the bookmarks folder `Reading List`
 (list/add/remove/open; add defaults to the active tab). `share_page`

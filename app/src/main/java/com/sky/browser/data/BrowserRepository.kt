@@ -275,6 +275,7 @@ class BrowserRepository(
         database.dismissedShortcutDao().clearDismissedShortcutsForProfile(profileId)
         database.privacyDao().removeExceptionsForProfile(profileId)
         database.forceTextSelectionDao().removeOverridesForProfile(profileId)
+        database.visitedHostDao().deleteHostsForProfile(profileId)
         database.profileDao().deleteProfileById(profileId)
     }
 
@@ -420,7 +421,47 @@ class BrowserRepository(
             database.historyDao().insertHistory(
                 HistoryItem(profileId = profileId, title = title.ifBlank { url }, url = url)
             )
+            // Remember the host so bundle export can query this profile's
+            // CookieManager for it later (cookies are only readable per URL).
+            ProfileBundle.hostOf(url)?.let { host ->
+                val existing = database.visitedHostDao().getHostsForProfile(profileId)
+                    .firstOrNull { it.host == host }
+                database.visitedHostDao().upsertHost(
+                    VisitedHost(
+                        profileId = profileId,
+                        host = host,
+                        lastVisitedAt = System.currentTimeMillis(),
+                        visitCount = (existing?.visitCount ?: 0) + 1
+                    )
+                )
+            }
         }
+    }
+
+    /** Inserts every row of a parsed profile bundle (already bound to the new profile id). */
+    suspend fun importBundleRows(parsed: ProfileBundle.ParsedBundle) = withContext(Dispatchers.IO) {
+        parsed.bookmarks.forEach { database.bookmarkDao().insertBookmark(it) }
+        parsed.history.forEach { database.historyDao().insertHistory(it) }
+        parsed.tabs.forEach { database.tabDao().insertTab(it) }
+        parsed.shortcuts.forEach { database.shortcutDao().insertShortcut(it) }
+        parsed.siteExceptions.forEach { database.privacyDao().setException(it) }
+        parsed.forceTextSelectionOverrides.forEach {
+            database.forceTextSelectionDao().setOverride(it)
+        }
+        parsed.visitedHosts.forEach { database.visitedHostDao().upsertHost(it) }
+    }
+
+    suspend fun getVisitedHosts(profileId: String): List<VisitedHost> =
+        withContext(Dispatchers.IO) { database.visitedHostDao().getHostsForProfile(profileId) }
+
+    suspend fun recordVisitedHost(profileId: String, host: String) = withContext(Dispatchers.IO) {
+        val clean = host.trim().lowercase()
+        if (clean.isBlank()) return@withContext
+        val existing = database.visitedHostDao().getHostsForProfile(profileId)
+            .firstOrNull { it.host == clean }
+        database.visitedHostDao().upsertHost(
+            VisitedHost(profileId, clean, System.currentTimeMillis(), (existing?.visitCount ?: 0) + 1)
+        )
     }
 
     suspend fun deleteHistoryItem(id: Long) = withContext(Dispatchers.IO) {
@@ -429,6 +470,7 @@ class BrowserRepository(
 
     suspend fun clearHistoryForProfile(profileId: String) = withContext(Dispatchers.IO) {
         database.historyDao().deleteHistoryForProfile(profileId)
+        database.visitedHostDao().deleteHostsForProfile(profileId)
     }
 
     // Downloads
