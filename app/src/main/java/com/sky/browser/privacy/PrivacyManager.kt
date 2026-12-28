@@ -49,9 +49,11 @@ class PrivacyManager(private val context: Context, private val database: AppData
         if (clearHistory) {
             if (targetProfileId != null) {
                 database.historyDao().deleteHistoryForProfile(targetProfileId)
+                database.visitedHostDao().deleteHostsForProfile(targetProfileId)
                 FaviconLoader.clearForProfile(targetProfileId)
             } else {
                 database.historyDao().deleteAllHistory()
+                database.visitedHostDao().deleteAllHosts()
                 FaviconLoader.clearAll()
             }
         }

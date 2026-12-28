@@ -42,7 +42,7 @@ class AppDatabaseMigrationTest {
     }
 
     @Test
-    fun migration4To11_preservesProfilesAndAddsPrivacyAndIsolationDefaults() = runBlocking {
+    fun migration4To12_preservesProfilesAndAddsPrivacyAndIsolationDefaults() = runBlocking {
         database = Room.databaseBuilder(
             context,
             AppDatabase::class.java,
@@ -52,7 +52,7 @@ class AppDatabaseMigrationTest {
                 AppDatabase.MIGRATION_4_5, AppDatabase.MIGRATION_5_6,
                 AppDatabase.MIGRATION_6_7, AppDatabase.MIGRATION_7_8,
                 AppDatabase.MIGRATION_8_9, AppDatabase.MIGRATION_9_10,
-                AppDatabase.MIGRATION_10_11
+                AppDatabase.MIGRATION_10_11, AppDatabase.MIGRATION_11_12
             )
             .allowMainThreadQueries()
             .build()
@@ -94,6 +94,18 @@ class AppDatabaseMigrationTest {
             1,
             database!!.forceTextSelectionDao()
                 .getOverridesForProfile("default_personal").size
+        )
+
+        // v12 visited_hosts round-trip (bundle cookie host discovery).
+        database!!.visitedHostDao().upsertHost(
+            com.sky.browser.data.model.VisitedHost(
+                profileId = "default_personal", host = "example.com", visitCount = 3
+            )
+        )
+        assertEquals(
+            listOf("example.com"),
+            database!!.visitedHostDao().getHostsForProfile("default_personal")
+                .map { it.host }
         )
 
         // v7 adds the userscript tables; a script + GM value round-trip.

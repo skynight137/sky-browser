@@ -1,5 +1,8 @@
 package com.sky.browser.ui.components
 
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -22,11 +25,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.sky.browser.browser.FingerprintPreset
+import kotlinx.coroutines.launch
 import com.sky.browser.data.model.BrowserProfile
 import com.sky.browser.privacy.ProfileProxyManager
 import com.sky.browser.privacy.WebViewProfileManager
@@ -47,12 +53,82 @@ fun ProfileManagerDialog(
      * locked profile and only then invokes the supplied open action.
      */
     onRequestEditProfile: (BrowserProfile, () -> Unit) -> Unit = { _, open -> open() },
+    /** Password-encrypted bundle export incl. cookies; result bytes or error. */
+    onExportProfileBundle: (String, CharArray, (ByteArray?, String?) -> Unit) -> Unit =
+        { _, _, result -> result(null, "Export unavailable") },
+    /** Bundle import as a NEW profile; result display name or error. */
+    onImportProfileBundle: (ByteArray, CharArray, (String?, String?) -> Unit) -> Unit =
+        { _, _, result -> result(null, "Import unavailable") },
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var showCreateDialog by remember { mutableStateOf(false) }
     var profileToEditFingerprint by remember { mutableStateOf<BrowserProfile?>(null) }
     var profileToDelete by remember { mutableStateOf<BrowserProfile?>(null) }
+    var profileToExport by remember { mutableStateOf<BrowserProfile?>(null) }
+    var pendingImportBytes by remember { mutableStateOf<ByteArray?>(null) }
+    var bundleBusy by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val ioScope = rememberCoroutineScope()
+    var pendingExportBytes by remember { mutableStateOf<ByteArray?>(null) }
+    val bundleExportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/zip")
+    ) { uri ->
+        val bytes = pendingExportBytes
+        pendingExportBytes = null
+        if (uri != null && bytes != null) {
+            ioScope.launch {
+                val result = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    runCatching {
+                        val stream = context.contentResolver.openOutputStream(uri)
+                            ?: throw IllegalStateException("Could not open export file")
+                        stream.use { it.write(bytes) }
+                    }
+                }
+                Toast.makeText(
+                    context,
+                    result.fold(
+                        { "Profile bundle exported (cookies included, password-encrypted)" },
+                        { "Export failed: ${it.message}" }
+                    ),
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }
+    }
+    val bundleImportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            ioScope.launch {
+                val result = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    runCatching {
+                        val stream = context.contentResolver.openInputStream(uri)
+                            ?: throw IllegalStateException("Could not open bundle file")
+                        stream.use { input ->
+                            val buffer = ByteArray(64 * 1024)
+                            val out = java.io.ByteArrayOutputStream()
+                            var total = 0
+                            while (true) {
+                                val read = input.read(buffer)
+                                if (read < 0) break
+                                total += read
+                                if (total > 25 * 1024 * 1024) {
+                                    throw IllegalArgumentException("Bundle too large (max 25 MB)")
+                                }
+                                out.write(buffer, 0, read)
+                            }
+                            out.toByteArray()
+                        }
+                    }
+                }
+                result.onSuccess { pendingImportBytes = it }
+                    .onFailure {
+                        Toast.makeText(context, "Import failed: ${it.message}", Toast.LENGTH_LONG).show()
+                    }
+            }
+        }
+    }
     val modalBottomSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val isolationSupported = remember { WebViewProfileManager.isSupported() }
 
@@ -88,6 +164,20 @@ fun ProfileManagerDialog(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
+                FilledTonalButton(
+                    onClick = { bundleImportLauncher.launch(arrayOf("*/*")) },
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    modifier = Modifier.testTag("import_profile_bundle_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.FileDownload,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Import", fontSize = 13.sp)
+                }
+                Spacer(modifier = Modifier.width(8.dp))
                 FilledTonalButton(
                     onClick = { showCreateDialog = true },
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
@@ -254,6 +344,23 @@ fun ProfileManagerDialog(
                                     )
                                 }
 
+                IconButton(
+                                    onClick = {
+                                        val fresh = profiles.firstOrNull { it.id == profile.id }
+                                            ?: profile
+                                        onRequestEditProfile(fresh) {
+                                            profileToExport = fresh
+                                        }
+                                    },
+                                    modifier = Modifier.size(32.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.FileUpload,
+                                        contentDescription = "Export profile bundle with cookies",
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
                 if (profile.id != "default_personal") {
                                     IconButton(
                                         onClick = { profileToDelete = profile },
@@ -282,6 +389,125 @@ fun ProfileManagerDialog(
 
             Spacer(modifier = Modifier.height(24.dp))
         }
+    }
+
+    // Export bundle password dialog
+    profileToExport?.let { profile ->
+        var password by remember(profile.id) { mutableStateOf("") }
+        var confirm by remember(profile.id) { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { if (!bundleBusy) profileToExport = null },
+            title = { Text("Export '${profile.displayName}' bundle?") },
+            text = {
+                Column {
+                    Text(
+                        "Creates a password-encrypted .skyprofile.zip with this " +
+                            "profile's settings, bookmarks, history, tabs, shortcuts " +
+                            "and cookies (login sessions). Anyone with the file and " +
+                            "password can restore the sessions — keep both safe. " +
+                            "Download records/files and the device-auth lock are not included.",
+                        fontSize = 13.sp
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    OutlinedTextField(
+                        value = password, onValueChange = { password = it },
+                        label = { Text("Bundle password (min 8 characters)") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("bundle_export_password")
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = confirm, onValueChange = { confirm = it },
+                        label = { Text("Confirm password") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("bundle_export_confirm")
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = !bundleBusy && password.length >= 8 && password == confirm,
+                    onClick = {
+                        bundleBusy = true
+                        onExportProfileBundle(profile.id, password.toCharArray()) { bytes, error ->
+                            bundleBusy = false
+                            profileToExport = null
+                            if (bytes != null) {
+                                pendingExportBytes = bytes
+                                val safeName = profile.displayName
+                                    .replace(Regex("[^A-Za-z0-9_-]"), "_")
+                                    .ifBlank { "profile" }
+                                bundleExportLauncher.launch("sky-$safeName.skyprofile.zip")
+                            } else {
+                                Toast.makeText(
+                                    context, "Export failed: $error", Toast.LENGTH_LONG
+                                ).show()
+                            }
+                        }
+                    }
+                ) { Text(if (bundleBusy) "Exporting…" else "Export bundle") }
+            },
+            dismissButton = {
+                TextButton(onClick = { profileToExport = null }, enabled = !bundleBusy) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
+    // Import bundle password dialog
+    pendingImportBytes?.let { bytes ->
+        var password by remember(bytes.size) { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { if (!bundleBusy) pendingImportBytes = null },
+            title = { Text("Import profile bundle?") },
+            text = {
+                Column {
+                    Text(
+                        "Imports as a NEW profile with its cookies; your current " +
+                            "profile is untouched. The imported profile starts " +
+                            "unlocked — re-enable device auth in its settings if needed.",
+                        fontSize = 13.sp
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    OutlinedTextField(
+                        value = password, onValueChange = { password = it },
+                        label = { Text("Bundle password") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("bundle_import_password")
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = !bundleBusy && password.isNotEmpty(),
+                    onClick = {
+                        bundleBusy = true
+                        onImportProfileBundle(bytes, password.toCharArray()) { name, error ->
+                            bundleBusy = false
+                            pendingImportBytes = null
+                            Toast.makeText(
+                                context,
+                                if (name != null) {
+                                    "Imported profile '$name' with cookies"
+                                } else {
+                                    "Import failed: $error"
+                                },
+                                Toast.LENGTH_LONG
+                            ).show()
+                        }
+                    }
+                ) { Text(if (bundleBusy) "Importing…" else "Import bundle") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingImportBytes = null }, enabled = !bundleBusy) {
+                    Text("Cancel")
+                }
+            }
+        )
     }
 
     // Create Profile Dialog

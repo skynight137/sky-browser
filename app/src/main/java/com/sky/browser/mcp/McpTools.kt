@@ -384,6 +384,12 @@ object McpTools {
             .put(tool("import_profile", "Import a sky-profile-export JSON (data object/string, or filename in app Downloads) as a NEW profile; current profile untouched. Requires the evaluate_js opt-in.",
                 JSONObject().put("data", prop("object", "Export JSON object (or JSON string)."))
                     .put("filename", prop("string", "Export file name in app Downloads."))))
+            .put(tool("export_profile_bundle", "Export CURRENT profile as password-encrypted .skyprofile.zip bundle INCLUDING cookies (settings, bookmarks, history, tabs, shortcuts, site exceptions, visited hosts) to app Downloads. Requires evaluate_js AND cookies opt-ins.",
+                JSONObject().put("password", prop("string", "Bundle password, min 8 characters."))
+                    .put("filename", prop("string", "Bundle file name (sanitized, .skyprofile.zip)."))))
+            .put(tool("import_profile_bundle", "Import a .skyprofile.zip bundle from app Downloads as a NEW profile, restoring cookies into its jar; current profile untouched, imported profile starts unlocked. Requires evaluate_js AND cookies opt-ins.",
+                JSONObject().put("password", prop("string", "Bundle password."))
+                    .put("filename", prop("string", "Bundle file name in app Downloads."))))
             .put(tool("tab_group", "Tab groups (MCP-managed, persisted per profile): action=list|create|add|remove|rename|delete|activate. Requires the evaluate_js opt-in.",
                 JSONObject().put("action", prop("string", "Group action, default list."))
                     .put("groupId", prop("string", "Group id from list."))
@@ -642,6 +648,8 @@ object McpTools {
         "clear_all_data" -> clearAllData(args)
         "export_profile" -> exportProfile(args)
         "import_profile" -> importProfile(args)
+        "export_profile_bundle" -> exportProfileBundle(args)
+        "import_profile_bundle" -> importProfileBundle(args)
         "tab_group" -> tabGroup(args)
         "reading_list" -> readingList(args)
         "share_page" -> sharePage(args)
@@ -5094,6 +5102,76 @@ object McpTools {
             .put("skipped", skipped)
             .put("note", "Imported as a NEW profile; current profile untouched. " +
                 "Cookies/lock/proxy credentials are not imported."))
+    }
+
+    private fun exportProfileBundle(args: JSONObject): JSONObject {
+        requireInteractionOptIn("export_profile_bundle")
+        requireCookiesOptIn()
+        val password = args.optString("password")
+        if (password.length < com.sky.browser.data.ProfileBundle.MIN_PASSWORD_LENGTH) {
+            throw McpToolException("password must be at least 8 characters")
+        }
+        val profileId = dataProfileId() // scope/lock/private gate, current profile only
+        val tabId = resolveTabId(JSONObject())
+        val webView = awaitWebView(tabId)
+            ?: throw McpToolException("Tab WebView is not loaded." + backgroundNote())
+        val bytes = runBlocking {
+            viewModel().exportProfileBundleBytes(profileId, password.toCharArray())
+        }
+        val filename = McpBatch5.sanitizeFilename(
+            args.optString("filename"), "sky-profile", ".skyprofile.zip"
+        )
+        val file = java.io.File(downloadsDir(webView), filename)
+        file.writeBytes(bytes)
+        return jsonResult(JSONObject()
+            .put("profileId", profileId)
+            .put("filename", file.name)
+            .put("path", file.absolutePath)
+            .put("sizeBytes", file.length())
+            .put("cookiesIncluded", true)
+            .put("note", "Password-encrypted Sky bundle (AES-256-GCM, PBKDF2). " +
+                "Cookies are name=value per host; Android does not expose " +
+                "domain/path/expiry/HttpOnly/SameSite attributes."))
+    }
+
+    private fun importProfileBundle(args: JSONObject): JSONObject {
+        requireInteractionOptIn("import_profile_bundle")
+        requireCookiesOptIn()
+        val password = args.optString("password")
+        if (password.isEmpty()) throw McpToolException("password is required")
+        dataProfileId() // scope/lock/private gate; import creates a NEW profile
+        val tabId = resolveTabId(JSONObject())
+        val webView = awaitWebView(tabId)
+            ?: throw McpToolException("Tab WebView is not loaded." + backgroundNote())
+        val filename = McpBatch5.sanitizeFilename(
+            args.optString("filename"), "sky-profile", ".skyprofile.zip"
+        )
+        val file = java.io.File(downloadsDir(webView), filename)
+        if (!file.exists()) throw McpToolException("Bundle file not found: $filename")
+        if (file.length() > 25_000_000) {
+            throw McpToolException("Bundle file too large (cap 25MB).")
+        }
+        val result = try {
+            runBlocking {
+                viewModel().importProfileBundleBytes(
+                    file.readBytes(), password.toCharArray()
+                )
+            }
+        } catch (e: com.sky.browser.data.ProfileBundle.BundleException) {
+            throw McpToolException(e.message ?: "Bundle import failed")
+        }
+        return jsonResult(JSONObject()
+            .put("profileId", result.profileId)
+            .put("displayName", result.displayName)
+            .put("bookmarksAdded", result.bookmarks)
+            .put("historyAdded", result.history)
+            .put("tabsAdded", result.tabs)
+            .put("shortcutsAdded", result.shortcuts)
+            .put("cookiesRestored", result.cookiesRestored)
+            .put("note", "Imported as a NEW profile; current profile untouched. " +
+                "Cookies restored host-only Path=/ with synthesized 1-year " +
+                "expiry; HttpOnly/SameSite/domain attributes are not exposed " +
+                "by Android and were not restored. Profile starts unlocked."))
     }
 
     private fun tabGroup(args: JSONObject): JSONObject {
