@@ -20,9 +20,10 @@ import com.sky.browser.data.model.*
         CustomShortcut::class,
         DismissedShortcut::class,
         UserScriptEntity::class,
-        UserScriptValueEntity::class
+        UserScriptValueEntity::class,
+        SiteForceTextSelection::class
     ],
-    version = 10,
+    version = 11,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -35,6 +36,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun downloadDao(): DownloadDao
     abstract fun privacyDao(): PrivacyDao
     abstract fun userScriptDao(): UserScriptDao
+    abstract fun forceTextSelectionDao(): ForceTextSelectionDao
 
     companion object {
         @Volatile
@@ -114,6 +116,18 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        internal val MIGRATION_10_11 = object : Migration(10, 11) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE browser_profiles ADD COLUMN forceTextSelectionEnabled INTEGER NOT NULL DEFAULT 0")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `site_force_text_selection` (" +
+                        "`profileId` TEXT NOT NULL, `domain` TEXT NOT NULL, " +
+                        "`enabled` INTEGER NOT NULL, `addedAt` INTEGER NOT NULL, " +
+                        "PRIMARY KEY(`profileId`, `domain`))"
+                )
+            }
+        }
+
         fun getDatabase(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -121,7 +135,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "lightweight_browser.db"
                 )
-                    .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10)
+                    .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11)
                     .fallbackToDestructiveMigration()
                     .build()
                 INSTANCE = instance

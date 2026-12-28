@@ -119,7 +119,9 @@ internal data class DocumentStartConfig(
     val blockThirdPartyCookies: Boolean,
     val antiFingerprintingEnabled: Boolean = true,
     val authCompatExceptionsEnabled: Boolean = true,
-    val hardwareNoiseEnabled: Boolean = false
+    val hardwareNoiseEnabled: Boolean = false,
+    val forceTextSelectionEnabled: Boolean = false,
+    val forceTextSelectionSites: Map<String, Boolean> = emptyMap()
 )
 
 /**
@@ -171,6 +173,23 @@ internal fun documentStartChangeRequiresReload(
             )
     ) {
         return true
+    }
+    if (previous.forceTextSelectionEnabled != current.forceTextSelectionEnabled ||
+        previous.forceTextSelectionSites != current.forceTextSelectionSites
+    ) {
+        // Reload only when the effective state for THIS page flips:
+        // enabling must beat blockers registered at document start, and
+        // disabling cannot unhook the capture listeners/style.
+        val host = com.sky.browser.privacy.HostMatching.hostOfUrl(url)
+        val was = com.sky.browser.privacy.ForceTextSelection.effective(
+            previous.forceTextSelectionEnabled,
+            previous.forceTextSelectionSites, host
+        )
+        val now = com.sky.browser.privacy.ForceTextSelection.effective(
+            current.forceTextSelectionEnabled,
+            current.forceTextSelectionSites, host
+        )
+        if (was != now) return true
     }
     if (previous.antiFingerprintingEnabled != current.antiFingerprintingEnabled) return true
     if (previous.hardwareNoiseEnabled != current.hardwareNoiseEnabled) return true
@@ -412,7 +431,9 @@ private fun installDocumentStartScripts(
     whitelistedDomains: Set<String> = emptySet(),
     antiFingerprintingEnabled: Boolean = true,
     authCompatExceptionsEnabled: Boolean = true,
-    hardwareNoiseEnabled: Boolean = false
+    hardwareNoiseEnabled: Boolean = false,
+    forceTextSelectionEnabled: Boolean = false,
+    forceTextSelectionSites: Map<String, Boolean> = emptyMap()
 ) {
     val oldHandlers = documentStartHandlers[webView]?.toList().orEmpty()
     if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
@@ -441,6 +462,17 @@ private fun installDocumentStartScripts(
     if (hideCookieBanners && antiFingerprintingEnabled) {
         scripts += FingerprintScriptGenerator.generateCookieBannerHiderScript(
             authCompatExceptionsEnabled
+        ) to setOf("*")
+    }
+    if (com.sky.browser.privacy.ForceTextSelection.anyEnabled(
+            forceTextSelectionEnabled, forceTextSelectionSites
+        )
+    ) {
+        // User-requested selection override; the script itself checks
+        // the per-site rule against location.hostname, so a disabled
+        // site override wins over an enabled profile default.
+        scripts += com.sky.browser.privacy.ForceTextSelection.script(
+            forceTextSelectionEnabled, forceTextSelectionSites
         ) to setOf("*")
     }
     if (authCompatExceptionsEnabled) {
@@ -893,6 +925,8 @@ fun WebViewContainer(
     sendPrivacySignals: Boolean = true,
     hideCookieBanners: Boolean = true,
     pageTextZoom: Int = 100,
+    forceTextSelectionEnabled: Boolean = false,
+    forceTextSelectionSites: Map<String, Boolean> = emptyMap(),
     isAddressBarEditing: Boolean = false,
     onDismissAddressBar: (() -> Unit)? = null,
     modifier: Modifier = Modifier
@@ -1050,6 +1084,8 @@ fun WebViewContainer(
     val currentStripTrackingParams by rememberUpdatedState(stripTrackingParams)
     val currentSendPrivacySignals by rememberUpdatedState(sendPrivacySignals)
     val currentHideCookieBanners by rememberUpdatedState(hideCookieBanners)
+    val currentForceSelection by rememberUpdatedState(forceTextSelectionEnabled)
+    val currentForceSelectionSites by rememberUpdatedState(forceTextSelectionSites)
     val currentPresetState by rememberUpdatedState(activePreset)
     val currentCustomUserAgentState by rememberUpdatedState(effectiveCustomUserAgent)
     val currentFingerprintSeed by rememberUpdatedState(effectiveFingerprintSeed)
@@ -1174,7 +1210,9 @@ fun WebViewContainer(
                         whitelistedDomains = currentWhitelistedDomains,
                         antiFingerprintingEnabled = currentAntiFingerprinting,
                         authCompatExceptionsEnabled = currentAuthCompatExceptions,
-                        hardwareNoiseEnabled = currentHardwareNoise
+                        hardwareNoiseEnabled = currentHardwareNoise,
+                        forceTextSelectionEnabled = currentForceSelection,
+                        forceTextSelectionSites = currentForceSelectionSites
                     )
                     val currentUrl = webView.url.orEmpty()
                     if (currentUrl.startsWith("http://", ignoreCase = true) ||
@@ -1365,7 +1403,9 @@ fun WebViewContainer(
         blockThirdPartyCookies,
         effectiveAntiFingerprinting,
         effectiveAuthCompatExceptions,
-        effectiveHardwareNoise
+        effectiveHardwareNoise,
+        forceTextSelectionEnabled,
+        forceTextSelectionSites
     ) {
         val webView = webViewRef ?: return@LaunchedEffect
         val config = DocumentStartConfig(
@@ -1385,7 +1425,9 @@ fun WebViewContainer(
             blockThirdPartyCookies = blockThirdPartyCookies,
             antiFingerprintingEnabled = effectiveAntiFingerprinting,
             authCompatExceptionsEnabled = effectiveAuthCompatExceptions,
-            hardwareNoiseEnabled = effectiveHardwareNoise
+            hardwareNoiseEnabled = effectiveHardwareNoise,
+            forceTextSelectionEnabled = forceTextSelectionEnabled,
+            forceTextSelectionSites = forceTextSelectionSites
         )
         val previousConfig = lastDocumentStartConfig.value
         val sameWebView = lastDocumentStartWebView.value === webView
@@ -1412,7 +1454,9 @@ fun WebViewContainer(
                 whitelistedDomains = whitelistedDomains,
                 antiFingerprintingEnabled = effectiveAntiFingerprinting,
                 authCompatExceptionsEnabled = effectiveAuthCompatExceptions,
-                hardwareNoiseEnabled = effectiveHardwareNoise
+                hardwareNoiseEnabled = effectiveHardwareNoise,
+                forceTextSelectionEnabled = forceTextSelectionEnabled,
+                forceTextSelectionSites = forceTextSelectionSites
             )
         }
         // Native cookie policy must be in place before any reload below, or
@@ -1978,6 +2022,21 @@ fun WebViewContainer(
                                 // that API is unavailable.
                                 if (!supportsDocumentStart) {
                                     try {
+                                        if (com.sky.browser.privacy.ForceTextSelection
+                                                .anyEnabled(
+                                                    currentForceSelection,
+                                                    currentForceSelectionSites
+                                                )
+                                        ) {
+                                            view?.evaluateJavascript(
+                                                com.sky.browser.privacy
+                                                    .ForceTextSelection.script(
+                                                        currentForceSelection,
+                                                        currentForceSelectionSites
+                                                    ),
+                                                null
+                                            )
+                                        }
                                         if (isMediaSite(committedUrl)) {
                                             view?.evaluateJavascript(
                                                 FingerprintScriptGenerator.generateMediaSessionScript(),
@@ -2876,7 +2935,9 @@ fun WebViewContainer(
                             whitelistedDomains = whitelistedDomains,
                             antiFingerprintingEnabled = effectiveAntiFingerprinting,
                             authCompatExceptionsEnabled = effectiveAuthCompatExceptions,
-                            hardwareNoiseEnabled = effectiveHardwareNoise
+                            hardwareNoiseEnabled = effectiveHardwareNoise,
+                            forceTextSelectionEnabled = forceTextSelectionEnabled,
+                            forceTextSelectionSites = forceTextSelectionSites
                         )
 
                         webViewRef = this

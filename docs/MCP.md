@@ -223,7 +223,7 @@ the export/import redaction: cookies, fingerprint seed, lock and proxy
 credentials are never cloned; the clone gets a fresh seed and empty
 cookies/storage. Export/import carries the per-profile toggles
 (`antiFingerprintingEnabled`, `authCompatExceptionsEnabled`,
-`hardwareNoiseEnabled`). A newly created/cloned profile outside an explicit MCP
+`hardwareNoiseEnabled`, `forceTextSelectionEnabled`). A newly created/cloned profile outside an explicit MCP
 scope allowlist is reported `switched:false` instead of bypassing scope.
 
 Cookie fidelity: `get_cookies` reads the profile's native CookieManager, so it

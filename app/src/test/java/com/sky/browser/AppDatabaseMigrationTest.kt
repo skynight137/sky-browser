@@ -42,7 +42,7 @@ class AppDatabaseMigrationTest {
     }
 
     @Test
-    fun migration4To10_preservesProfilesAndAddsPrivacyAndIsolationDefaults() = runBlocking {
+    fun migration4To11_preservesProfilesAndAddsPrivacyAndIsolationDefaults() = runBlocking {
         database = Room.databaseBuilder(
             context,
             AppDatabase::class.java,
@@ -51,7 +51,8 @@ class AppDatabaseMigrationTest {
             .addMigrations(
                 AppDatabase.MIGRATION_4_5, AppDatabase.MIGRATION_5_6,
                 AppDatabase.MIGRATION_6_7, AppDatabase.MIGRATION_7_8,
-                AppDatabase.MIGRATION_8_9, AppDatabase.MIGRATION_9_10
+                AppDatabase.MIGRATION_8_9, AppDatabase.MIGRATION_9_10,
+                AppDatabase.MIGRATION_10_11
             )
             .allowMainThreadQueries()
             .build()
@@ -78,6 +79,21 @@ class AppDatabaseMigrationTest {
         assertEquals(
             "Hardware noise default must be off (checker masking)",
             false, profile.hardwareNoiseEnabled
+        )
+        assertEquals(
+            "Force text selection default must be off",
+            false, profile.forceTextSelectionEnabled
+        )
+        // v11 site overrides round-trip.
+        database!!.forceTextSelectionDao().setOverride(
+            com.sky.browser.data.model.SiteForceTextSelection(
+                profileId = "default_personal", domain = "example.com", enabled = true
+            )
+        )
+        assertEquals(
+            1,
+            database!!.forceTextSelectionDao()
+                .getOverridesForProfile("default_personal").size
         )
 
         // v7 adds the userscript tables; a script + GM value round-trip.

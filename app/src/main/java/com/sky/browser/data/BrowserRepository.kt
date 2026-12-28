@@ -75,6 +75,9 @@ class BrowserRepository(
 
     val exceptions: Flow<List<SiteException>> = database.privacyDao().getAllExceptions()
 
+    val forceTextSelectionOverrides: Flow<List<SiteForceTextSelection>> =
+        database.forceTextSelectionDao().getAllSiteOverrides()
+
     suspend fun saveCustomShortcut(profileId: String, title: String, url: String, id: String? = null) = withContext(Dispatchers.IO) {
         val existing = id?.let { database.shortcutDao().getShortcutById(it) }
         if (existing != null && existing.profileId == profileId) {
@@ -204,6 +207,7 @@ class BrowserRepository(
         antiFingerprintingEnabled: Boolean = true,
         authCompatExceptionsEnabled: Boolean = true,
         hardwareNoiseEnabled: Boolean = false,
+        forceTextSelectionEnabled: Boolean = false,
         proxyUrl: String = "",
         requireDeviceAuth: Boolean = false
     ): BrowserProfile = withContext(Dispatchers.IO) {
@@ -223,6 +227,7 @@ class BrowserRepository(
             antiFingerprintingEnabled = antiFingerprintingEnabled,
             authCompatExceptionsEnabled = authCompatExceptionsEnabled,
             hardwareNoiseEnabled = hardwareNoiseEnabled,
+            forceTextSelectionEnabled = forceTextSelectionEnabled,
             proxyUrl = proxyUrl.trim(),
             requireDeviceAuth = requireDeviceAuth
         )
@@ -269,6 +274,7 @@ class BrowserRepository(
         database.shortcutDao().deleteShortcutsForProfile(profileId)
         database.dismissedShortcutDao().clearDismissedShortcutsForProfile(profileId)
         database.privacyDao().removeExceptionsForProfile(profileId)
+        database.forceTextSelectionDao().removeOverridesForProfile(profileId)
         database.profileDao().deleteProfileById(profileId)
     }
 
@@ -527,4 +533,23 @@ class BrowserRepository(
     suspend fun clearExceptionsForProfile(profileId: String) = withContext(Dispatchers.IO) {
         database.privacyDao().removeExceptionsForProfile(profileId)
     }
+
+    suspend fun setSiteForceTextSelection(
+        profileId: String,
+        domain: String,
+        enabled: Boolean
+    ) = withContext(Dispatchers.IO) {
+        val normalized = com.sky.browser.privacy.HostMatching.normalizeHost(domain)
+        if (normalized.isBlank()) return@withContext
+        database.forceTextSelectionDao().setOverride(
+            SiteForceTextSelection(
+                profileId = profileId, domain = normalized, enabled = enabled
+            )
+        )
+    }
+
+    suspend fun clearForceTextSelectionForProfile(profileId: String) =
+        withContext(Dispatchers.IO) {
+            database.forceTextSelectionDao().removeOverridesForProfile(profileId)
+        }
 }

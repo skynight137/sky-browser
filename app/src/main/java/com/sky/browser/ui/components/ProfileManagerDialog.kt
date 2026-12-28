@@ -376,6 +376,9 @@ fun EditProfileFingerprintDialog(
         mutableStateOf(profile.authCompatExceptionsEnabled)
     }
     var hardwareNoiseEnabled by remember { mutableStateOf(profile.hardwareNoiseEnabled) }
+    var forceTextSelectionEnabled by remember {
+        mutableStateOf(profile.forceTextSelectionEnabled)
+    }
     var proxyUrl by remember { mutableStateOf(profile.proxyUrl) }
     var requireDeviceAuth by remember { mutableStateOf(profile.requireDeviceAuth) }
     var currentSeed by remember(profile.fingerprintSeed) { mutableStateOf(profile.fingerprintSeed) }
@@ -598,6 +601,25 @@ fun EditProfileFingerprintDialog(
                 }
 
 
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Force text selection", fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                        Text(
+                            "Allow selecting/copying text on sites that block it, " +
+                                "in this profile. Per-site override in Privacy Shield",
+                            fontSize = 10.5.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = forceTextSelectionEnabled,
+                        onCheckedChange = { forceTextSelectionEnabled = it }
+                    )
+                }
+
                 if (profile.id != "default_personal") {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -813,6 +835,7 @@ fun EditProfileFingerprintDialog(
                             antiFingerprintingEnabled = antiFingerprintingEnabled,
                             authCompatExceptionsEnabled = authCompatExceptionsEnabled,
                             hardwareNoiseEnabled = hardwareNoiseEnabled,
+                            forceTextSelectionEnabled = forceTextSelectionEnabled,
                             proxyUrl = proxyUrl.trim(),
                             requireDeviceAuth = requireDeviceAuth
                         )
