@@ -1777,6 +1777,9 @@ fun WebViewContainer(
                         // Cookie Policy (applied to this WebView's profile, not to the
                         // process-wide default profile)
                         WebViewProfileManager.configureCookies(this, effectiveProfileId, blockThirdPartyCookies)
+                        // Never send X-Requested-With: com.sky.browser;
+                        // stock Chrome sends no app identifier header.
+                        com.sky.browser.privacy.RequestedWithHeader.suppress(this)
 
                         // Dark mode for web content.
                         // `prefers-color-scheme` is driven by the ContextThemeWrapper used to create
@@ -1903,6 +1906,23 @@ fun WebViewContainer(
                                     if (latency > 0) {
                                         runCatching { Thread.sleep(latency) }
                                     }
+                                }
+                                // Fallback where Chromium still adds
+                                // X-Requested-With: re-issue safe GET/HEAD
+                                // auth-compat requests without it.
+                                if (com.sky.browser.privacy.RequestedWithHeader.shouldReissue(
+                                        uri.toString(), request.method,
+                                        request.requestHeaders,
+                                        currentAuthCompatExceptions
+                                    )
+                                ) {
+                                    com.sky.browser.privacy.RequestedWithHeader
+                                        .reissueWithoutHeader(
+                                            request,
+                                            WebViewProfileManager.cookieManagerFor(
+                                                currentEffectiveProfileId
+                                            )
+                                        )?.let { return it }
                                 }
                                 return super.shouldInterceptRequest(view, request)
                             }
@@ -2437,6 +2457,7 @@ fun WebViewContainer(
                                 // redirects, and disable third-party cookies on it.
                                 WebViewProfileManager.applyToWebView(popup, effectiveProfileId)
                                 WebViewProfileManager.configureCookies(popup, effectiveProfileId, currentBlockThirdPartyCookies)
+                                com.sky.browser.privacy.RequestedWithHeader.suppress(popup)
                                 // JS + DOM storage on: OAuth popups commonly
                                 // open about:blank, write/redirect via script,
                                 // and need storage to complete the flow. The
