@@ -56,8 +56,8 @@ robolectric = { group = "org.robolectric", name = "robolectric", version.ref = "
 # MavenArtifactFetcher IOException killed every Robolectric class). Bump the
 # i-suffix together with the robolectric version. SDK 34 = explicit @Config in
 # tests; SDK 36 = default from targetSdk for tests without @Config.
-robolectric-android-all-sdk34 = { group = "org.robolectric", name = "android-all-instrumented", version = "14-robolectric-10818077-i7" }
-robolectric-android-all-sdk36 = { group = "org.robolectric", name = "android-all-instrumented", version = "16-robolectric-13921718-2-i7" }
+robolectric-android-all-sdk34 = { group = "org.robolectric", name = "android-all-instrumented", version = "17-robolectric-16653203-i7" }
+robolectric-android-all-sdk36 = { group = "org.robolectric", name = "android-all-instrumented", version = "17-robolectric-16653203-i7" }
 roborazzi = { group = "io.github.takahirom.roborazzi", name = "roborazzi", version.ref = "roborazzi" }
 zxing-core = { group = "com.google.zxing", name = "core", version.ref = "zxing" }
 roborazzi-compose = { group = "io.github.takahirom.roborazzi", name = "roborazzi-compose", version.ref = "roborazzi" }
