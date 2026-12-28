@@ -413,6 +413,80 @@ object McpTools {
                     .put("imageBase64", prop("string", "Base64 image for source=image."))
                     .put("timeoutMs", prop("integer", "Camera wait, default 120000, cap 300000."))
                     .put("tabId", tabId)))
+            .put(tool("extract_links", "Extract links from a tab: href, text, rel, target, sameHost flag. Optional contains filter and unique dedupe.",
+                JSONObject().put("limit", prop("integer", "Max links, default 100, cap 500."))
+                    .put("contains", prop("string", "Only links whose href/text contains this (case-insensitive)."))
+                    .put("unique", prop("boolean", "Dedupe by href, default false."))
+                    .put("tabId", tabId)))
+            .put(tool("extract_images", "Extract images from a tab: src, alt, natural/display size, loading, complete flag.",
+                JSONObject().put("limit", prop("integer", "Max images, default 100, cap 500."))
+                    .put("tabId", tabId)))
+            .put(tool("extract_tables", "Extract HTML tables from a tab as headers + rows (cell text capped).",
+                JSONObject().put("limit", prop("integer", "Max tables, default 10, cap 50."))
+                    .put("maxRows", prop("integer", "Max rows per table, default 50, cap 200."))
+                    .put("tabId", tabId)))
+            .put(tool("extract_metadata", "Extract page metadata: title, description, OpenGraph/Twitter cards, canonical, lang, charset, viewport, icons, JSON-LD types.",
+                JSONObject().put("tabId", tabId)))
+            .put(tool("form_fill", "Fill a form by field map (name/id/selector -> value) in one call: inputs, textareas, selects, checkboxes, radios. Optional submit. Password fields are never filled or echoed. Requires the evaluate_js opt-in.",
+                JSONObject().put("fields", prop("object", "Map of field name/id/CSS selector to string/boolean value."))
+                    .put("formSelector", prop("string", "CSS selector scoping the form (default: whole document)."))
+                    .put("submit", prop("boolean", "Submit the form after filling."))
+                    .put("tabId", tabId), listOf("fields")))
+            .put(tool("swipe", "Swipe gesture on a tab: direction up|down|left|right or explicit from/to points, via synthetic touch events + scroll fallback. Requires the evaluate_js opt-in.",
+                JSONObject().put("direction", prop("string", "'up', 'down', 'left', or 'right'."))
+                    .put("fromX", prop("integer", "Start x (with fromY/toX/toY)."))
+                    .put("fromY", prop("integer", "Start y."))
+                    .put("toX", prop("integer", "End x."))
+                    .put("toY", prop("integer", "End y."))
+                    .put("distance", prop("integer", "Swipe distance px for direction mode, default 400."))
+                    .put("selector", prop("string", "Swipe within this element instead of the page."))
+                    .put("tabId", tabId)))
+            .put(tool("zoom", "Page zoom: action=set (percent 25..500, WebView text zoom), in, out, reset, or status. Requires the evaluate_js opt-in for changes.",
+                JSONObject().put("action", prop("string", "'set', 'in', 'out', 'reset', or 'status' (default)."))
+                    .put("percent", prop("integer", "Zoom percent for action=set (100 = normal)."))
+                    .put("tabId", tabId)))
+            .put(tool("media_control", "Control page media (video/audio): action=status|play|pause|seek|mute|unmute|volume|rate, optional selector/index. Play may be blocked by autoplay policy in background; reported honestly. Requires the evaluate_js opt-in except status.",
+                JSONObject().put("action", prop("string", "Default status."))
+                    .put("selector", prop("string", "CSS selector for the media element."))
+                    .put("index", prop("integer", "Media element index when no selector, default 0."))
+                    .put("seekSeconds", prop("number", "Absolute seek position for action=seek."))
+                    .put("volume", prop("number", "0..1 for action=volume."))
+                    .put("rate", prop("number", "Playback rate 0.25..4 for action=rate."))
+                    .put("tabId", tabId)))
+            .put(tool("download_manage", "Manage current-profile downloads: action=list|status|cancel|delete|clear_completed|pause|resume. Pause/resume are not supported by Android DownloadManager and report honestly. Mutations require the evaluate_js opt-in.",
+                JSONObject().put("action", prop("string", "Default list."))
+                    .put("id", prop("integer", "Download id from list_downloads."))
+                    .put("limit", prop("integer", "Max items for list, default 50, cap 100."))))
+            .put(tool("tab_duplicate", "Duplicate a tab (same profile, same URL) into a new active tab. Requires the evaluate_js opt-in.",
+                JSONObject().put("tabId", tabId)))
+            .put(tool("selection", "Text selection: action=get (selected text + anchor, read-only), select (CSS selector), select_all, or clear. Mutations require the evaluate_js opt-in.",
+                JSONObject().put("action", prop("string", "Default get."))
+                    .put("selector", prop("string", "CSS selector for action=select."))
+                    .put("tabId", tabId)))
+            .put(tool("http_request", "HTTP(S) request from the device (not through the WebView): method, headers, body; returns status, sanitized headers (Set-Cookie names only), body capped. Cookies are never attached or accepted. Requires the evaluate_js opt-in.",
+                JSONObject().put("url", prop("string", "http(s) URL."))
+                    .put("method", prop("string", "GET (default), POST, PUT, PATCH, DELETE, HEAD, OPTIONS."))
+                    .put("headers", prop("object", "Request headers map (Host/Cookie/Content-Length refused)."))
+                    .put("body", prop("string", "Request body, cap 100000 chars."))
+                    .put("timeoutMs", prop("integer", "Default 15000, cap 60000."))
+                    .put("followRedirects", prop("boolean", "Default true.")), listOf("url")))
+            .put(tool("ssl_info", "TLS info for a tab's main frame: scheme, secure context, and the WebView certificate (issuer, subject, validity) when https. WebView exposes only the main-frame cert; no chain/cipher details.",
+                JSONObject().put("tabId", tabId)))
+            .put(tool("create_profile", "Create a new browser profile (name validated, fresh fingerprint seed, no lock). Optional switch=true to activate it. Requires the evaluate_js opt-in.",
+                JSONObject().put("name", prop("string", "Display name, 1..80 chars."))
+                    .put("iconName", prop("string", "Icon name, default person."))
+                    .put("colorHex", prop("string", "Color hex, default #3B82F6."))
+                    .put("switch", prop("boolean", "Switch to the new profile, default false.")), listOf("name")))
+            .put(tool("delete_profile", "Permanently delete a profile and all its data. Requires confirm=true; refuses the active profile, a locked profile, the protected default, and the last remaining profile. Requires the evaluate_js opt-in.",
+                JSONObject().put("profileId", prop("string", "Profile id from list_profiles."))
+                    .put("confirm", prop("boolean", "Must be true.")), listOf("profileId", "confirm")))
+            .put(tool("rename_profile", "Rename a profile (name validated). Locked profiles are refused. Requires the evaluate_js opt-in.",
+                JSONObject().put("profileId", prop("string", "Profile id from list_profiles."))
+                    .put("name", prop("string", "New display name, 1..80 chars.")), listOf("profileId", "name")))
+            .put(tool("clone_profile", "Clone a profile into a new one: settings, bookmarks, history, tabs, shortcuts, blocked domains. Cookies, fingerprint seed, lock and proxy credentials are never cloned (same redaction as export). Requires the evaluate_js opt-in.",
+                JSONObject().put("profileId", prop("string", "Source profile id; omit for current profile."))
+                    .put("name", prop("string", "Clone name; default '<source> copy'."))
+                    .put("switch", prop("boolean", "Switch to the clone, default false."))))
 
     }
 
@@ -573,6 +647,23 @@ object McpTools {
         "share_page" -> sharePage(args)
         "voice_search" -> voiceSearch(args)
         "qr_scan" -> qrScan(args)
+        "extract_links" -> extractLinks(args)
+        "extract_images" -> extractImages(args)
+        "extract_tables" -> extractTables(args)
+        "extract_metadata" -> extractMetadata(args)
+        "form_fill" -> formFill(args)
+        "swipe" -> swipe(args)
+        "zoom" -> zoom(args)
+        "media_control" -> mediaControl(args)
+        "download_manage" -> downloadManage(args)
+        "tab_duplicate" -> tabDuplicate(args)
+        "selection" -> selection(args)
+        "http_request" -> httpRequest(args)
+        "ssl_info" -> sslInfo(args)
+        "create_profile" -> createProfile(args)
+        "delete_profile" -> deleteProfile(args)
+        "rename_profile" -> renameProfile(args)
+        "clone_profile" -> cloneProfile(args)
         else -> throw McpToolException("Unknown tool: $name")
     }
 
@@ -5349,6 +5440,796 @@ object McpTools {
             }
             else -> throw McpToolException("source must be page|image|camera|status")
         }
+    }
+
+
+    // ---- Batch 6 tools ----
+
+    private fun extractLinks(args: JSONObject): JSONObject {
+        val tabId = resolveTabId(args)
+        val limit = args.optInt("limit", 100).coerceIn(1, 500)
+        val contains = args.optString("contains").lowercase()
+        val unique = args.optBoolean("unique", false)
+        val result = jsJson(tabId, """
+            (function(){var needle=${JSONObject.quote(contains)};
+            var seen={},out=[],total=0;
+            var els=document.querySelectorAll('a[href]');
+            for(var i=0;i<els.length;i++){var el=els[i];
+              var href=el.href||'';if(!href)continue;
+              var text=(el.innerText||el.textContent||'').trim().replace(/\s+/g,' ').slice(0,200);
+              if(needle&&(href.toLowerCase().indexOf(needle)<0&&
+                  text.toLowerCase().indexOf(needle)<0))continue;
+              total++;
+              if($unique){if(seen[href])continue;seen[href]=1;}
+              if(out.length<$limit)out.push({href:href,text:text,
+                rel:el.rel||null,target:el.target||null,
+                sameHost:el.hostname===location.hostname});}
+            return {count:total,returned:out.length,links:out,
+              url:location.href};})()
+        """.trimIndent())
+        return jsonResult(result)
+    }
+
+    private fun extractImages(args: JSONObject): JSONObject {
+        val tabId = resolveTabId(args)
+        val limit = args.optInt("limit", 100).coerceIn(1, 500)
+        val result = jsJson(tabId, """
+            (function(){var els=document.querySelectorAll('img');var out=[];
+            for(var i=0;i<els.length&&out.length<$limit;i++){var el=els[i];
+              var r=el.getBoundingClientRect();
+              out.push({src:el.currentSrc||el.src||null,
+                alt:(el.alt||'').slice(0,200),
+                naturalWidth:el.naturalWidth||0,
+                naturalHeight:el.naturalHeight||0,
+                displayWidth:Math.round(r.width),
+                displayHeight:Math.round(r.height),
+                loading:el.loading||null,complete:!!el.complete});}
+            return {count:els.length,returned:out.length,images:out,
+              url:location.href};})()
+        """.trimIndent())
+        return jsonResult(result)
+    }
+
+    private fun extractTables(args: JSONObject): JSONObject {
+        val tabId = resolveTabId(args)
+        val limit = args.optInt("limit", 10).coerceIn(1, 50)
+        val maxRows = args.optInt("maxRows", 50).coerceIn(1, 200)
+        val result = jsJson(tabId, """
+            (function(){var tables=document.querySelectorAll('table');
+            var out=[];
+            function cells(row){var cs=row.querySelectorAll('th,td');var vals=[];
+              for(var j=0;j<cs.length&&j<50;j++)
+                vals.push((cs[j].innerText||cs[j].textContent||'')
+                  .trim().replace(/\s+/g,' ').slice(0,500));
+              return vals;}
+            for(var i=0;i<tables.length&&out.length<$limit;i++){
+              var t=tables[i];var rows=t.querySelectorAll('tr');
+              var headers=[];var bodyRows=[];var start=0;
+              if(rows.length&&rows[0].querySelector('th')){
+                headers=cells(rows[0]);start=1;}
+              for(var r=start;r<rows.length&&bodyRows.length<$maxRows;r++)
+                bodyRows.push(cells(rows[r]));
+              var cap=t.querySelector('caption');
+              out.push({index:i,
+                caption:cap?(cap.innerText||'').trim().slice(0,200):null,
+                headers:headers,rowCount:Math.max(0,rows.length-start),
+                rows:bodyRows});}
+            return {count:tables.length,returned:out.length,tables:out,
+              url:location.href};})()
+        """.trimIndent())
+        return jsonResult(result)
+    }
+
+    private fun extractMetadata(args: JSONObject): JSONObject {
+        val tabId = resolveTabId(args)
+        val result = jsJson(tabId, """
+            (function(){function meta(sel){var el=document.querySelector(sel);
+              return el?(el.getAttribute('content')||null):null;}
+            function group(prefix,attr){var out={};
+              var els=document.querySelectorAll('meta['+attr+'^="'+prefix+'"]');
+              for(var i=0;i<els.length;i++){
+                var k=els[i].getAttribute(attr);
+                if(k)out[k]=(els[i].getAttribute('content')||'').slice(0,500);}
+              return out;}
+            var canon=document.querySelector('link[rel="canonical"]');
+            var icons=[];var iconEls=document.querySelectorAll(
+              'link[rel~="icon"],link[rel="apple-touch-icon"]');
+            for(var i=0;i<iconEls.length&&i<10;i++)
+              icons.push({href:iconEls[i].href,rel:iconEls[i].rel,
+                sizes:iconEls[i].getAttribute('sizes')});
+            var ldTypes=[];var lds=document.querySelectorAll(
+              'script[type="application/ld+json"]');
+            for(var j=0;j<lds.length&&j<20;j++){try{
+              var parsed=JSON.parse(lds[j].textContent||'{}');
+              var items=Array.isArray(parsed)?parsed:[parsed];
+              items.forEach(function(it){if(it&&it['@type'])
+                ldTypes.push(String(it['@type']));});
+            }catch(e){}}
+            return {url:location.href,title:document.title,
+              description:meta('meta[name="description"]'),
+              keywords:meta('meta[name="keywords"]'),
+              author:meta('meta[name="author"]'),
+              robots:meta('meta[name="robots"]'),
+              canonical:canon?canon.href:null,
+              lang:document.documentElement.lang||null,
+              charset:document.characterSet||null,
+              viewport:meta('meta[name="viewport"]'),
+              themeColor:meta('meta[name="theme-color"]'),
+              openGraph:group('og:','property'),
+              twitter:group('twitter:','name'),
+              icons:icons,jsonLdTypes:ldTypes};})()
+        """.trimIndent())
+        return jsonResult(result)
+    }
+
+    private fun formFill(args: JSONObject): JSONObject {
+        requireInteractionOptIn("form_fill")
+        val tabId = resolveTabId(args)
+        val fields = args.optJSONObject("fields")
+            ?: throw McpToolException("fields object is required")
+        if (fields.length() == 0) throw McpToolException("fields must not be empty")
+        if (fields.length() > 100) throw McpToolException("fields cap is 100")
+        if (fields.toString().length > 100_000) {
+            throw McpToolException("fields exceeds 100000 chars.")
+        }
+        val formSelector = args.optString("formSelector")
+        val submit = args.optBoolean("submit", false)
+        val result = jsJson(tabId, """
+            (function(){var fields=${fields};
+            var scope=${if (formSelector.isBlank()) "document"
+                else "document.querySelector(${JSONObject.quote(formSelector)})"};
+            if(!scope)return {filled:0,error:'form not found'};
+            function find(key){
+              var el=null;
+              try{el=scope.querySelector(key);}catch(e){}
+              if(el)return el;
+              el=scope.querySelector('[name="'+key.replace(/"/g,'')+'"]');
+              if(el)return el;
+              return document.getElementById(key);}
+            function setValue(el,v){
+              var proto=el.tagName==='TEXTAREA'?HTMLTextAreaElement.prototype
+                :HTMLInputElement.prototype;
+              var setter=Object.getOwnPropertyDescriptor(proto,'value');
+              if(setter&&setter.set)setter.set.call(el,v);else el.value=v;
+              el.dispatchEvent(new Event('input',{bubbles:true}));
+              el.dispatchEvent(new Event('change',{bubbles:true}));}
+            var results={};var filled=0;
+            Object.keys(fields).forEach(function(key){
+              var v=fields[key];var el=find(key);
+              if(!el){results[key]={ok:false,error:'not found'};return;}
+              var type=(el.type||'').toLowerCase();
+              if(type==='password'){
+                results[key]={ok:false,error:'password fields are never filled'};
+                return;}
+              if(type==='checkbox'||type==='radio'){
+                el.checked=!!v;
+                el.dispatchEvent(new Event('input',{bubbles:true}));
+                el.dispatchEvent(new Event('change',{bubbles:true}));
+                results[key]={ok:true,checked:el.checked};filled++;return;}
+              if(el.tagName==='SELECT'){
+                var want=String(v);var matched=false;
+                for(var i=0;i<el.options.length;i++){
+                  if(el.options[i].value===want||
+                     el.options[i].text.trim()===want){
+                    el.selectedIndex=i;matched=true;break;}}
+                if(!matched){results[key]={ok:false,
+                  error:'no option matches value'};return;}
+                el.dispatchEvent(new Event('input',{bubbles:true}));
+                el.dispatchEvent(new Event('change',{bubbles:true}));
+                results[key]={ok:true,value:el.value};filled++;return;}
+              if(el.isContentEditable){
+                el.focus();el.innerText=String(v);
+                el.dispatchEvent(new Event('input',{bubbles:true}));
+                results[key]={ok:true};filled++;return;}
+              setValue(el,String(v));
+              results[key]={ok:true,
+                value:String(el.value||'').slice(0,100)};filled++;});
+            var submitted=false;
+            if($submit){var form=scope.tagName==='FORM'?scope
+                :(scope.querySelector?scope.querySelector('form'):null);
+              if(form){if(form.requestSubmit)form.requestSubmit();
+                else form.submit();submitted=true;}}
+            return {filled:filled,results:results,submitted:submitted};})()
+        """.trimIndent())
+        if (result.has("error")) {
+            throw McpToolException("form_fill failed: ${result.optString("error")}")
+        }
+        return jsonResult(result)
+    }
+
+    private fun swipe(args: JSONObject): JSONObject {
+        requireInteractionOptIn("swipe")
+        val tabId = resolveTabId(args)
+        val direction = args.optString("direction").lowercase()
+        val hasPoints = args.has("fromX") && args.has("fromY") &&
+            args.has("toX") && args.has("toY")
+        if (direction.isBlank() && !hasPoints) {
+            throw McpToolException("direction or fromX/fromY/toX/toY is required")
+        }
+        if (direction.isNotBlank() &&
+            direction !in setOf("up", "down", "left", "right")
+        ) {
+            throw McpToolException("direction must be up|down|left|right")
+        }
+        val distance = args.optInt("distance", 400).coerceIn(10, 5000)
+        val selector = args.optString("selector")
+        val result = jsJson(tabId, """
+            (function(){var w=window.innerWidth,h=window.innerHeight;
+            var fx,fy,tx,ty;
+            ${if (hasPoints) """
+            fx=${args.optInt("fromX")};fy=${args.optInt("fromY")};
+            tx=${args.optInt("toX")};ty=${args.optInt("toY")};
+            """ else """
+            fx=Math.round(w/2);fy=Math.round(h/2);tx=fx;ty=fy;
+            var d=$distance;
+            if(${JSONObject.quote(direction)}==='up')ty=Math.max(0,fy-d);
+            if(${JSONObject.quote(direction)}==='down')ty=Math.min(h,fy+d);
+            if(${JSONObject.quote(direction)}==='left')tx=Math.max(0,fx-d);
+            if(${JSONObject.quote(direction)}==='right')tx=Math.min(w,fx+d);
+            """}
+            var target=${if (selector.isBlank())
+                "document.elementFromPoint(fx,fy)||document.body"
+                else "document.querySelector(${JSONObject.quote(selector)})"};
+            if(!target)return {swiped:false,error:'target not found'};
+            function touch(type,x,y){
+              var t=new Touch({identifier:1,target:target,
+                clientX:x,clientY:y,pageX:x+window.scrollX,
+                pageY:y+window.scrollY});
+              target.dispatchEvent(new TouchEvent(type,{
+                bubbles:true,cancelable:true,touches:type==='touchend'?[]:[t],
+                targetTouches:type==='touchend'?[]:[t],
+                changedTouches:[t]}));}
+            var before={x:window.scrollX,y:window.scrollY};
+            try{
+              touch('touchstart',fx,fy);
+              var steps=5;
+              for(var i=1;i<=steps;i++)
+                touch('touchmove',fx+(tx-fx)*i/steps,fy+(ty-fy)*i/steps);
+              touch('touchend',tx,ty);
+            }catch(e){return {swiped:false,error:String(e)};}
+            // Synthetic touches do not scroll natively in WebView;
+            // apply the equivalent scroll so the gesture has effect.
+            var dx=fx-tx,dy=fy-ty;
+            if(target===document.body||target===document.documentElement){
+              window.scrollBy(dx,dy);
+            }else if(target.scrollBy){target.scrollBy(dx,dy);}
+            return {swiped:true,from:{x:fx,y:fy},to:{x:tx,y:ty},
+              scrollBefore:before,
+              scrollAfter:{x:window.scrollX,y:window.scrollY},
+              note:'Synthetic touch events + equivalent scroll; '+
+                'native fling physics are not reproduced.'};})()
+        """.trimIndent())
+        if (!result.optBoolean("swiped")) {
+            throw McpToolException("Swipe failed: ${result.optString("error", "unknown")}")
+        }
+        return jsonResult(result)
+    }
+
+    private fun zoom(args: JSONObject): JSONObject {
+        val tabId = resolveTabId(args)
+        val action = args.optString("action").ifBlank { "status" }.lowercase()
+        val webView = awaitWebView(tabId)
+            ?: throw McpToolException("Tab WebView is not loaded." + backgroundNote())
+        if (action != "status") requireInteractionOptIn("zoom")
+        val current = onMain { webView.settings.textZoom }
+        val target = when (action) {
+            "status" -> current
+            "set" -> McpBatch6.clampZoomPercent(
+                if (args.has("percent")) args.optInt("percent")
+                else throw McpToolException("percent is required for action=set")
+            )
+            "in" -> McpBatch6.clampZoomPercent(current + 25)
+            "out" -> McpBatch6.clampZoomPercent(current - 25)
+            "reset" -> 100
+            else -> throw McpToolException("action must be set|in|out|reset|status")
+        }
+        if (action != "status") onMain { webView.settings.textZoom = target }
+        val observed = runCatching {
+            jsJson(tabId, "(function(){return {innerWidth:window.innerWidth," +
+                "devicePixelRatio:window.devicePixelRatio};})()")
+        }.getOrNull()
+        return jsonResult(JSONObject()
+            .put("tabId", tabId).put("action", action)
+            .put("textZoomPercent", onMain { webView.settings.textZoom })
+            .put("observed", observed ?: JSONObject.NULL)
+            .put("note", "WebView text zoom; layout viewport width is " +
+                "unchanged (use emulate_device for viewport width)."))
+    }
+
+    private fun mediaControl(args: JSONObject): JSONObject {
+        val action = args.optString("action").ifBlank { "status" }.lowercase()
+        if (action != "status") requireInteractionOptIn("media_control")
+        val tabId = resolveTabId(args)
+        val selector = args.optString("selector")
+        val index = args.optInt("index", 0).coerceIn(0, 100)
+        val seek = args.optDouble("seekSeconds", -1.0)
+        val volume = args.optDouble("volume", -1.0)
+        val rate = args.optDouble("rate", -1.0)
+        if (action == "seek" && seek < 0) {
+            throw McpToolException("seekSeconds is required for action=seek")
+        }
+        if (action == "volume" && (volume < 0 || volume > 1)) {
+            throw McpToolException("volume must be 0..1")
+        }
+        if (action == "rate" && (rate < 0.25 || rate > 4)) {
+            throw McpToolException("rate must be 0.25..4")
+        }
+        val result = jsJson(tabId, """
+            (function(){var els=document.querySelectorAll('video,audio');
+            var el=${if (selector.isNotBlank())
+                "document.querySelector(${JSONObject.quote(selector)})"
+                else "els[$index]||null"};
+            function state(e){return {tag:e.tagName.toLowerCase(),
+              src:(e.currentSrc||e.src||'').slice(0,300),
+              paused:e.paused,ended:e.ended,
+              currentTime:Math.round(e.currentTime*1000)/1000,
+              duration:isFinite(e.duration)?
+                Math.round(e.duration*1000)/1000:null,
+              muted:e.muted,volume:e.volume,
+              playbackRate:e.playbackRate,readyState:e.readyState};}
+            var all=[];for(var i=0;i<els.length&&i<20;i++)all.push(state(els[i]));
+            if(!el)return {found:false,count:els.length,media:all};
+            var action=${JSONObject.quote(action)};
+            var playPromise=null;
+            if(action==='play'){playPromise=el.play();}
+            else if(action==='pause'){el.pause();}
+            else if(action==='seek'){el.currentTime=$seek;}
+            else if(action==='mute'){el.muted=true;}
+            else if(action==='unmute'){el.muted=false;}
+            else if(action==='volume'){el.volume=$volume;}
+            else if(action==='rate'){el.playbackRate=$rate;}
+            else if(action!=='status'){
+              return {found:true,error:'unknown action',media:all};}
+            var finish=function(extra){
+              var out={found:true,count:els.length,action:action,
+                state:state(el),media:all};
+              if(extra)out.playError=extra;
+              return out;};
+            if(playPromise&&playPromise.then){
+              return playPromise.then(function(){return finish(null);},
+                function(e){return finish(String(e&&e.name||e));});}
+            return finish(null);})()
+        """.trimIndent())
+        if (result.has("error")) {
+            throw McpToolException("media_control: ${result.optString("error")}")
+        }
+        return jsonResult(result.put("browserForeground", McpRegistry.activityResumed))
+    }
+
+    private fun downloadManage(args: JSONObject): JSONObject {
+        val action = args.optString("action").ifBlank { "list" }.lowercase()
+        val profileId = dataProfileId()
+        val vm = viewModel()
+        fun itemJson(item: com.sky.browser.data.model.DownloadItem) = JSONObject()
+            .put("id", item.id).put("filename", item.filename)
+            .put("url", item.url).put("mimeType", item.mimeType)
+            .put("status", item.status).put("fileSizeBytes", item.fileSizeBytes)
+            .put("createdAt", item.createdAt)
+        fun downloads() = runBlocking {
+            vm.repository.getDownloads(profileId).first()
+        }
+        return when (action) {
+            "list" -> {
+                val limit = args.optInt("limit", 50).coerceIn(1, 100)
+                val items = JSONArray()
+                downloads().take(limit).forEach { items.put(itemJson(it)) }
+                jsonResult(JSONObject().put("profileId", profileId)
+                    .put("downloads", items))
+            }
+            "status", "cancel", "delete", "pause", "resume" -> {
+                if (!args.has("id")) throw McpToolException("id is required")
+                val id = args.optLong("id")
+                val item = downloads().firstOrNull { it.id == id }
+                    ?: throw McpToolException(
+                        "Download not found in current profile: $id")
+                when (action) {
+                    "status" -> jsonResult(itemJson(item)
+                        .put("profileId", profileId))
+                    "pause", "resume" -> jsonResult(itemJson(item)
+                        .put("supported", false)
+                        .put("note", "Pause/resume are not supported: Android " +
+                            "DownloadManager has no public pause API. " +
+                            "Cancel + re-download is the available path."))
+                    else -> {
+                        requireInteractionOptIn("download_manage")
+                        // cancel and delete both remove the record and the
+                        // owned file (same as the app UI); cancel is the
+                        // in-progress wording, delete the completed one.
+                        runBlocking { vm.repository.deleteDownloadItem(id) }
+                        val gone = downloads().none { it.id == id }
+                        jsonResult(JSONObject().put("profileId", profileId)
+                            .put("id", id).put("action", action)
+                            .put("removed", gone)
+                            .put("wasStatus", item.status))
+                    }
+                }
+            }
+            "clear_completed" -> {
+                requireInteractionOptIn("download_manage")
+                val completed = downloads().filter {
+                    it.status.equals("COMPLETED", ignoreCase = true)
+                }
+                runBlocking {
+                    completed.forEach { vm.repository.deleteDownloadItem(it.id) }
+                }
+                jsonResult(JSONObject().put("profileId", profileId)
+                    .put("action", action).put("removed", completed.size))
+            }
+            else -> throw McpToolException(
+                "action must be list|status|cancel|delete|clear_completed|pause|resume")
+        }
+    }
+
+    private fun tabDuplicate(args: JSONObject): JSONObject {
+        requireInteractionOptIn("tab_duplicate")
+        val sourceTabId = resolveTabId(args)
+        val vm = viewModel()
+        val source = vm.currentTabs.value.firstOrNull { it.id == sourceTabId }
+            ?: vm.normalTabs.value.firstOrNull { it.id == sourceTabId }
+            ?: throw McpToolException("Tab not found: $sourceTabId")
+        if (source.isPrivate && !McpSettings.state.value.allowPrivateTabs) {
+            throw McpToolException("Private tabs are excluded from MCP.")
+        }
+        val profileId = source.profileId
+        if (!source.isPrivate && !McpSettings.profileInScope(profileId)) {
+            throw McpToolException("Profile $profileId is not in MCP scope.")
+        }
+        val liveUrl = runCatching {
+            jsJson(sourceTabId, "(function(){return {url:location.href};})()")
+                .optString("url")
+        }.getOrNull()?.takeIf { it.isNotBlank() && it != "about:blank" }
+        val url = liveUrl ?: source.url
+        val newTabId = onMain { vm.mcpOpenTab(url, profileId) }
+        val loaded = awaitWebView(newTabId) != null
+        return jsonResult(JSONObject()
+            .put("sourceTabId", sourceTabId).put("tabId", newTabId)
+            .put("profileId", profileId).put("url", url)
+            .put("loaded", loaded)
+            .put("browserForeground", McpRegistry.activityResumed)
+            .put("note", "Duplicate opens the same URL in a new tab; " +
+                "scroll/form state is not copied."))
+    }
+
+    private fun selection(args: JSONObject): JSONObject {
+        val action = args.optString("action").ifBlank { "get" }.lowercase()
+        if (action != "get") requireInteractionOptIn("selection")
+        val tabId = resolveTabId(args)
+        val selector = args.optString("selector")
+        if (action == "select" && selector.isBlank()) {
+            throw McpToolException("selector is required for action=select")
+        }
+        val result = jsJson(tabId, """
+            (function(){var action=${JSONObject.quote(action)};
+            var sel=window.getSelection();
+            if(action==='clear'){sel.removeAllRanges();}
+            else if(action==='select_all'){
+              sel.selectAllChildren(document.body);}
+            else if(action==='select'){
+              var el=document.querySelector(${JSONObject.quote(selector)});
+              if(!el)return {error:'element not found'};
+              var range=document.createRange();
+              range.selectNodeContents(el);
+              sel.removeAllRanges();sel.addRange(range);}
+            else if(action!=='get'){return {error:'unknown action'};}
+            var text=sel?sel.toString():'';
+            var anchor=null;
+            if(sel&&sel.anchorNode){
+              var node=sel.anchorNode.nodeType===1?sel.anchorNode
+                :sel.anchorNode.parentElement;
+              if(node)anchor={tag:node.tagName.toLowerCase(),
+                id:node.id||null};}
+            return {action:action,text:text.slice(0,50000),
+              length:text.length,truncated:text.length>50000,
+              collapsed:sel?sel.isCollapsed:true,anchor:anchor};})()
+        """.trimIndent())
+        if (result.has("error")) {
+            throw McpToolException("selection: ${result.optString("error")}")
+        }
+        return jsonResult(result)
+    }
+
+    private fun httpRequest(args: JSONObject): JSONObject {
+        requireInteractionOptIn("http_request")
+        dataProfileId() // scope/lock/private gate; request itself is cookieless
+        val url = args.optString("url").ifBlank {
+            throw McpToolException("url is required")
+        }
+        val host = requireCookieUrl(url)
+        val method = McpBatch6.validHttpMethod(args.optString("method"))
+            ?: throw McpToolException(
+                "method must be GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS")
+        val body = if (args.has("body") && !args.isNull("body")) {
+            args.optString("body")
+        } else null
+        if (body != null && body.length > McpBatch6.MAX_HTTP_BODY_CHARS) {
+            throw McpToolException(
+                "body exceeds ${McpBatch6.MAX_HTTP_BODY_CHARS} chars.")
+        }
+        if (body != null && (method == "GET" || method == "HEAD")) {
+            throw McpToolException("$method requests cannot carry a body.")
+        }
+        val timeoutMs = args.optInt("timeoutMs", 15_000).coerceIn(1_000, 60_000)
+        val headers = args.optJSONObject("headers") ?: JSONObject()
+        val started = System.currentTimeMillis()
+        val connection = (java.net.URL(url).openConnection()
+            as java.net.HttpURLConnection).apply {
+            requestMethod = method
+            connectTimeout = timeoutMs
+            readTimeout = timeoutMs
+            instanceFollowRedirects = args.optBoolean("followRedirects", true)
+            setRequestProperty("User-Agent", "SkyBrowser-MCP/1.0")
+            val names = headers.keys()
+            while (names.hasNext()) {
+                val name = names.next()
+                if (McpBatch6.isForbiddenRequestHeader(name)) {
+                    throw McpToolException(
+                        "Header $name is not allowed (cookies are never " +
+                            "attached; Host/Content-Length are managed).")
+                }
+                setRequestProperty(name, headers.optString(name).take(1000))
+            }
+            if (body != null) {
+                doOutput = true
+                if (getRequestProperty("Content-Type") == null) {
+                    setRequestProperty("Content-Type", "application/json")
+                }
+            }
+        }
+        try {
+            if (body != null) {
+                connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+            }
+            val status = connection.responseCode
+            val stream = if (status >= 400) connection.errorStream
+                else connection.inputStream
+            val responseBody = stream?.use {
+                it.readBytes()
+            } ?: ByteArray(0)
+            val text = String(responseBody, Charsets.UTF_8)
+            val responseHeaders = JSONObject()
+            for ((name, values) in connection.headerFields) {
+                if (name == null || values.isNullOrEmpty()) continue
+                responseHeaders.put(name, JSONArray(values.map { value ->
+                    McpBatch6.sanitizeResponseHeader(name, value)
+                }))
+            }
+            return jsonResult(JSONObject()
+                .put("url", url).put("domain", host).put("method", method)
+                .put("status", status)
+                .put("statusText", connection.responseMessage ?: JSONObject.NULL)
+                .put("finalUrl", connection.url.toString())
+                .put("headers", responseHeaders)
+                .put("body", text.take(McpBatch6.MAX_HTTP_RESPONSE_CHARS))
+                .put("bodyBytes", responseBody.size)
+                .put("truncated",
+                    text.length > McpBatch6.MAX_HTTP_RESPONSE_CHARS)
+                .put("durationMs", System.currentTimeMillis() - started)
+                .put("note", "Direct device request, not through the " +
+                    "WebView: no profile cookies, proxy, or fingerprint " +
+                    "are applied. Set-Cookie values are redacted."))
+        } catch (e: McpToolException) {
+            throw e
+        } catch (e: Exception) {
+            throw McpToolException(
+                "http_request failed for $host: ${e.message}")
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private fun sslInfo(args: JSONObject): JSONObject {
+        val tabId = resolveTabId(args)
+        val webView = awaitWebView(tabId)
+            ?: throw McpToolException("Tab WebView is not loaded." + backgroundNote())
+        val page = runCatching {
+            jsJson(tabId, "(function(){return {url:location.href," +
+                "protocol:location.protocol,host:location.hostname," +
+                "secureContext:window.isSecureContext};})()")
+        }.getOrNull()
+        val url = page?.optString("url")?.takeIf { it.isNotBlank() }
+            ?: onMain { webView.url } ?: ""
+        val isHttps = url.startsWith("https://", ignoreCase = true)
+        val cert = if (isHttps) onMain { webView.certificate } else null
+        val result = JSONObject()
+            .put("tabId", tabId).put("url", url)
+            .put("protocol", page?.optString("protocol") ?: JSONObject.NULL)
+            .put("host", page?.optString("host") ?: JSONObject.NULL)
+            .put("secureContext", page?.optBoolean("secureContext") ?: false)
+            .put("https", isHttps)
+            .put("browserForeground", McpRegistry.activityResumed)
+        if (!isHttps) {
+            result.put("certificate", JSONObject.NULL)
+                .put("note", "Not an https page; no TLS certificate.")
+        } else if (cert == null) {
+            result.put("certificate", JSONObject.NULL)
+                .put("note", "WebView has no certificate for this tab yet " +
+                    "(page may not have finished loading).")
+        } else {
+            fun dname(d: android.net.http.SslCertificate.DName?) =
+                if (d == null) JSONObject.NULL else JSONObject()
+                    .put("cName", d.cName ?: JSONObject.NULL)
+                    .put("oName", d.oName ?: JSONObject.NULL)
+                    .put("uName", d.uName ?: JSONObject.NULL)
+            val now = System.currentTimeMillis()
+            val notBefore = cert.validNotBeforeDate?.time
+            val notAfter = cert.validNotAfterDate?.time
+            result.put("certificate", JSONObject()
+                .put("issuedTo", dname(cert.issuedTo))
+                .put("issuedBy", dname(cert.issuedBy))
+                .put("validNotBeforeMs", notBefore ?: JSONObject.NULL)
+                .put("validNotAfterMs", notAfter ?: JSONObject.NULL)
+                .put("currentlyValid",
+                    notBefore != null && notAfter != null &&
+                        now in notBefore..notAfter))
+                .put("note", "Main-frame certificate as exposed by " +
+                    "WebView; chain, cipher suite, and TLS version are " +
+                    "not available from WebView.")
+        }
+        return jsonResult(result)
+    }
+
+    // ---- Batch 6 profile tools ----
+
+    /** Target-profile gate: exists, in scope; returns the profile. */
+    private fun targetProfile(profileId: String):
+        com.sky.browser.data.model.BrowserProfile {
+        val vm = viewModel()
+        val profile = vm.profiles.value.firstOrNull { it.id == profileId }
+            ?: throw McpToolException("Profile not found: $profileId")
+        if (!McpSettings.profileInScope(profileId)) {
+            throw McpToolException("Profile $profileId is not in MCP scope.")
+        }
+        return profile
+    }
+
+    private fun maybeSwitchProfile(profileId: String, result: JSONObject) {
+        val switched = runCatching {
+            switchProfile(JSONObject().put("profileId", profileId))
+            viewModel().currentProfileId.value == profileId
+        }.getOrDefault(false)
+        result.put("switched", switched)
+        if (!switched) {
+            result.put("switchNote", "Profile created but not switched " +
+                "(it may be outside the MCP profile scope allowlist).")
+        }
+    }
+
+    private fun createProfile(args: JSONObject): JSONObject {
+        requireInteractionOptIn("create_profile")
+        dataProfileId() // scope/lock/private gate on the current profile
+        val name = McpBatch6.validProfileName(args.optString("name"))
+            ?: throw McpToolException(
+                "name is required (1..${McpBatch6.MAX_PROFILE_NAME} chars, " +
+                    "no control characters).")
+        val vm = viewModel()
+        val created = runBlocking {
+            vm.repository.createProfile(
+                displayName = name,
+                iconName = args.optString("iconName").ifBlank { "person" }
+                    .take(40),
+                colorHex = args.optString("colorHex").ifBlank { "#3B82F6" }
+                    .take(16)
+            )
+        }
+        val result = JSONObject()
+            .put("profileId", created.id)
+            .put("displayName", created.displayName)
+            .put("currentProfileId", vm.currentProfileId.value)
+            .put("note", "Fresh fingerprint seed; no device-auth lock. " +
+                "Cookies/storage start empty.")
+        if (args.optBoolean("switch", false)) {
+            maybeSwitchProfile(created.id, result)
+            result.put("currentProfileId", vm.currentProfileId.value)
+        }
+        return jsonResult(result)
+    }
+
+    private fun deleteProfile(args: JSONObject): JSONObject {
+        requireInteractionOptIn("delete_profile")
+        dataProfileId() // scope/lock/private gate on the current profile
+        val profileId = args.optString("profileId").ifBlank {
+            throw McpToolException("profileId is required")
+        }
+        val profile = targetProfile(profileId)
+        val vm = viewModel()
+        val refusal = McpBatch6.deleteProfileRefusal(
+            confirm = args.optBoolean("confirm", false),
+            profileCount = vm.profiles.value.size,
+            isActive = profileId == vm.currentProfileId.value,
+            isLocked = vm.mcpProfileLocked(profileId),
+            isDefault = profileId ==
+                WebViewProfileManager.DEFAULT_PROFILE_ID
+        )
+        if (refusal != null) throw McpToolException(refusal)
+        runBlocking { vm.repository.deleteProfile(profileId) }
+        // WebView-side profile storage (cookies/cache) + MCP metadata.
+        runCatching {
+            WebViewProfileManager.deleteProfile(appContext(), profileId)
+        }
+        runCatching {
+            com.sky.browser.privacy.BlockedDomains
+                .list(profileId).toList().forEach { domain ->
+                    com.sky.browser.privacy.BlockedDomains
+                        .setBlocked(profileId, domain, false)
+                }
+            McpBatch5.saveGroups(appContext(), profileId, emptyList())
+        }
+        val gone = vm.profiles.value.none { it.id == profileId }
+        return jsonResult(JSONObject()
+            .put("deleted", gone)
+            .put("profileId", profileId)
+            .put("displayName", profile.displayName)
+            .put("remainingProfiles", vm.profiles.value.size)
+            .put("note", "Profile data, tabs, bookmarks, history, " +
+                "downloads and WebView storage deleted."))
+    }
+
+    private fun renameProfile(args: JSONObject): JSONObject {
+        requireInteractionOptIn("rename_profile")
+        dataProfileId()
+        val profileId = args.optString("profileId").ifBlank {
+            throw McpToolException("profileId is required")
+        }
+        val profile = targetProfile(profileId)
+        val vm = viewModel()
+        if (vm.mcpProfileLocked(profileId)) {
+            throw McpToolException(
+                "Profile $profileId is device-auth locked; unlock it in " +
+                    "the app first. MCP never bypasses the lock.")
+        }
+        val name = McpBatch6.validProfileName(args.optString("name"))
+            ?: throw McpToolException(
+                "name is required (1..${McpBatch6.MAX_PROFILE_NAME} chars, " +
+                    "no control characters).")
+        runBlocking {
+            vm.repository.updateProfileFields(profileId) {
+                it.copy(displayName = name)
+            }
+        }
+        val renamed = vm.profiles.value.firstOrNull { it.id == profileId }
+        return jsonResult(JSONObject()
+            .put("profileId", profileId)
+            .put("previousName", profile.displayName)
+            .put("displayName", renamed?.displayName ?: name))
+    }
+
+    private fun cloneProfile(args: JSONObject): JSONObject {
+        requireInteractionOptIn("clone_profile")
+        val currentId = dataProfileId()
+        val sourceId = args.optString("profileId").ifBlank { currentId }
+        val source = targetProfile(sourceId)
+        val vm = viewModel()
+        if (vm.mcpProfileLocked(sourceId)) {
+            throw McpToolException(
+                "Profile $sourceId is device-auth locked; unlock it in " +
+                    "the app first. MCP never bypasses the lock.")
+        }
+        val cloneName = McpBatch6.validProfileName(
+            args.optString("name").ifBlank { "${source.displayName} copy" }
+        ) ?: throw McpToolException(
+            "name must be 1..${McpBatch6.MAX_PROFILE_NAME} chars, " +
+                "no control characters.")
+        // Clone rides the export/import path so redaction is identical:
+        // no cookies, fingerprint seed, lock, or proxy credentials.
+        val export = profileExportJson(sourceId)
+        export.getJSONObject("profile").put("displayName", cloneName)
+        val imported = importProfile(JSONObject().put("data", export))
+        val text = imported.getJSONArray("content").getJSONObject(0)
+            .optString("text")
+        val result = runCatching { JSONObject(text) }.getOrElse {
+            throw McpToolException("Clone failed: ${text.take(200)}")
+        }
+        result.put("clonedFrom", sourceId)
+            .put("cookiesCloned", false)
+            .put("note", "Cloned via export/import redaction: cookies, " +
+                "fingerprint seed, device-auth lock and proxy " +
+                "credentials are never cloned; the clone gets a fresh " +
+                "fingerprint seed and starts with empty cookies/storage.")
+        if (args.optBoolean("switch", false)) {
+            maybeSwitchProfile(result.optString("profileId"), result)
+            result.put("currentProfileId", vm.currentProfileId.value)
+        }
+        return jsonResult(result)
     }
 
 }

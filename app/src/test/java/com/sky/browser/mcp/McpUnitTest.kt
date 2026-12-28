@@ -44,10 +44,84 @@ class McpUnitTest {
                 "trace", "coverage", "memory_snapshot", "cpu_throttle",
                 "network_throttle", "offline_mode", "clear_all_data",
                 "export_profile", "import_profile", "tab_group",
-                "reading_list", "share_page", "voice_search", "qr_scan"
+                "reading_list", "share_page", "voice_search", "qr_scan",
+                "extract_links", "extract_images", "extract_tables",
+                "extract_metadata", "form_fill", "swipe", "zoom",
+                "media_control", "download_manage", "tab_duplicate",
+                "selection", "http_request", "ssl_info",
+                "create_profile", "delete_profile", "rename_profile",
+                "clone_profile"
             ),
             names
         )
+        assertEquals(112, names.size)
+    }
+
+    @Test
+    fun profileNameValidation() {
+        assertEquals("Work", McpBatch6.validProfileName("  Work  "))
+        assertNull(McpBatch6.validProfileName(""))
+        assertNull(McpBatch6.validProfileName("   "))
+        assertNull(McpBatch6.validProfileName(null))
+        assertNull(McpBatch6.validProfileName("x".repeat(81)))
+        assertNull(McpBatch6.validProfileName("bad\u0007name"))
+    }
+
+    @Test
+    fun deleteProfileGuards() {
+        // Happy path: confirmed, not active/locked/default, not last.
+        assertNull(McpBatch6.deleteProfileRefusal(
+            confirm = true, profileCount = 3,
+            isActive = false, isLocked = false, isDefault = false))
+        // Confirm gate first.
+        assertTrue(McpBatch6.deleteProfileRefusal(
+            confirm = false, profileCount = 3,
+            isActive = false, isLocked = false, isDefault = false)!!
+            .contains("confirm=true"))
+        // Last profile.
+        assertTrue(McpBatch6.deleteProfileRefusal(
+            confirm = true, profileCount = 1,
+            isActive = false, isLocked = false, isDefault = false)!!
+            .contains("last"))
+        // Active profile.
+        assertTrue(McpBatch6.deleteProfileRefusal(
+            confirm = true, profileCount = 3,
+            isActive = true, isLocked = false, isDefault = false)!!
+            .contains("active"))
+        // Locked profile.
+        assertTrue(McpBatch6.deleteProfileRefusal(
+            confirm = true, profileCount = 3,
+            isActive = false, isLocked = true, isDefault = false)!!
+            .contains("locked"))
+        // Protected default.
+        assertTrue(McpBatch6.deleteProfileRefusal(
+            confirm = true, profileCount = 3,
+            isActive = false, isLocked = false, isDefault = true)!!
+            .contains("default"))
+    }
+
+    @Test
+    fun httpRequestHygiene() {
+        assertEquals("GET", McpBatch6.validHttpMethod(null))
+        assertEquals("POST", McpBatch6.validHttpMethod("post"))
+        assertNull(McpBatch6.validHttpMethod("TRACE"))
+        assertTrue(McpBatch6.isForbiddenRequestHeader("Cookie"))
+        assertTrue(McpBatch6.isForbiddenRequestHeader("host"))
+        assertTrue(!McpBatch6.isForbiddenRequestHeader("X-Custom"))
+        assertEquals(
+            "session=<redacted>",
+            McpBatch6.sanitizeResponseHeader(
+                "Set-Cookie", "session=secretvalue; Path=/; HttpOnly"))
+        assertEquals(
+            "text/html",
+            McpBatch6.sanitizeResponseHeader("Content-Type", "text/html"))
+    }
+
+    @Test
+    fun zoomClamp() {
+        assertEquals(25, McpBatch6.clampZoomPercent(1))
+        assertEquals(100, McpBatch6.clampZoomPercent(100))
+        assertEquals(500, McpBatch6.clampZoomPercent(9999))
     }
 
     @Test
