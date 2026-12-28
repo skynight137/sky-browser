@@ -13,8 +13,9 @@ Differences from the GitHub build, all compiled in:
 
 - `BuildConfig.FDROID=true`; `UpdateManager` entry points are no-ops.
 - `app/src/fdroid/AndroidManifest.xml` removes
-  `REQUEST_INSTALL_PACKAGES`, `RECEIVE_BOOT_COMPLETED`, and the
-  update-check receiver. Updates come from F-Droid only — no
+  `REQUEST_INSTALL_PACKAGES`,
+  `UPDATE_PACKAGES_WITHOUT_USER_ACTION`, `RECEIVE_BOOT_COMPLETED`,
+  and the Auto Update receivers. Updates come from F-Droid only — no
   self-update side channel, no anti-feature.
 - Settings > Updates says updates are delivered by F-Droid.
 - Version is deterministic: `-PAPP_VERSION_CODE=<int>

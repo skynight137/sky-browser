@@ -114,7 +114,7 @@ fun SettingsScreen(
             "do not track dnt cookie consent popups banners hide"
     )
     val showPrivacy3 = matches("privacy https enforcement prefer only clear browsing data cache delete")
-    val showUpdates = matches("updates update source stable beta check automatically version download install")
+    val showUpdates = matches("updates auto update source stable beta check now version download install silent")
     val showAbout = matches("about engine version webview source code github developer")
     val showKeepFg = matches("keep run foreground experimental background notification preview render")
     val showMcp = matches(

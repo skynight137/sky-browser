@@ -30,17 +30,19 @@ import com.sky.browser.update.UpdateSettings
 import com.sky.browser.update.UpdateSource
 
 /**
- * Settings > Updates: auto-update source beta/stable (Xi, 2026-12-26).
- * Stable tracks the official Latest release; beta tracks the rolling
- * dev prerelease. Periodic check notifies; download & install always
- * waits for the user's tap and the system install prompt.
+ * Settings > Updates: Auto Update source beta/stable (Xi, 2026-12-26;
+ * full auto install 2026-12-28). Stable tracks the official Latest
+ * release; beta tracks the rolling dev prerelease. With Auto Update
+ * on, a newer build from the selected source is checked for,
+ * downloaded, and installed automatically; Check now and
+ * Download & install stay as the manual path.
  */
 fun LazyListScope.updateItems() {
     item(key = "updates_section") {
         val context = LocalContext.current
         LaunchedEffect(context) { UpdateManager.init(context) }
         val source by UpdateSettings.source.collectAsState()
-        val autoCheck by UpdateSettings.autoCheck.collectAsState()
+        val autoUpdate by UpdateSettings.autoUpdate.collectAsState()
         val status by UpdateManager.status.collectAsState()
 
         GlassySettingsCard(
@@ -76,7 +78,7 @@ fun LazyListScope.updateItems() {
                         selected = source == option,
                         onClick = {
                             UpdateSettings.setSource(option)
-                            UpdateManager.schedulePeriodicCheck(context)
+                            UpdateManager.scheduleAutoUpdate(context)
                         }
                     )
                     Column {
@@ -105,23 +107,23 @@ fun LazyListScope.updateItems() {
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Check automatically",
+                        text = "Auto Update",
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Medium,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "Daily + on-launch check for a newer " +
-                            "${source.label.lowercase()} build; nothing installs without your tap.",
+                        text = "Automatically check, download, and install a newer " +
+                            "${source.label.lowercase()} build from the selected source.",
                         fontSize = 11.5.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
                 Switch(
-                    checked = autoCheck,
+                    checked = autoUpdate,
                     onCheckedChange = {
-                        UpdateSettings.setAutoCheck(it)
-                        UpdateManager.schedulePeriodicCheck(context)
+                        UpdateSettings.setAutoUpdate(it)
+                        UpdateManager.scheduleAutoUpdate(context)
                     }
                 )
             }
@@ -134,6 +136,7 @@ fun LazyListScope.updateItems() {
                 is UpdateManager.Status.Available ->
                     "Update available: ${s.info.versionName} (${s.info.source.label.lowercase()})"
                 is UpdateManager.Status.Downloading -> "Downloading… ${s.percent}%"
+                UpdateManager.Status.Installing -> "Installing…"
                 is UpdateManager.Status.Failed -> s.message
             }
             if (statusText != null) {
@@ -148,7 +151,8 @@ fun LazyListScope.updateItems() {
                 OutlinedButton(
                     onClick = { UpdateManager.checkNow(context, notify = false) },
                     enabled = status !is UpdateManager.Status.Checking &&
-                        status !is UpdateManager.Status.Downloading
+                        status !is UpdateManager.Status.Downloading &&
+                        status !is UpdateManager.Status.Installing
                 ) { Text("Check now") }
                 if (status is UpdateManager.Status.Available) {
                     Spacer(modifier = Modifier.width(8.dp))

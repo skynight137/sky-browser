@@ -173,7 +173,7 @@ class MainActivity : ComponentActivity() {
         com.sky.browser.mcp.McpService.sync(this)
         com.sky.browser.foreground.KeepRunForegroundService.sync(this)
         com.sky.browser.update.UpdateManager.init(this)
-        com.sky.browser.update.UpdateManager.checkOnLaunch(this)
+        com.sky.browser.update.UpdateManager.autoUpdateOnLaunch(this)
         enableEdgeToEdge()
         enableHighRefreshRate()
 
@@ -301,8 +301,9 @@ class MainActivity : ComponentActivity() {
             viewModel.openMediaTab(mediaTabId)
         }
 
-        // Tapping the update notification downloads the pending build
-        // and opens the system install prompt.
+        // Tapping an update notification downloads the pending build
+        // and opens the system install prompt (manual path; Auto
+        // Update installs by itself when it can).
         if (intent?.getBooleanExtra(
                 com.sky.browser.update.UpdateManager.EXTRA_UPDATE_ACTION, false
             ) == true

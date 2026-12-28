@@ -19,17 +19,21 @@ enum class UpdateSource(val id: String, val label: String) {
 }
 
 /**
- * Auto-update preferences (Xi, 2026-12-26): source beta/stable.
- * Stable tracks the official Latest release (published only when Xi
- * says so, L-017); beta tracks the rolling `dev` prerelease.
- * Auto-check defaults ON; the check itself is periodic (AlarmManager,
- * see [UpdateCheckReceiver]) plus a throttled check on app launch.
+ * Auto Update preferences (Xi, 2026-12-26; renamed 2026-12-28): source
+ * beta/stable plus the Auto Update toggle. Stable tracks the official
+ * Latest release (published only when Xi says so, L-017); beta tracks
+ * the rolling `dev` prerelease. Auto Update defaults ON and means the
+ * full flow: periodic (AlarmManager, see [UpdateReceiver]) plus a
+ * throttled on-launch check, then download, sha256 verify, and install
+ * of a newer build from the selected source (see [UpdateManager]).
  */
 object UpdateSettings {
 
     private const val PREFS = "auto_update"
     private const val KEY_SOURCE = "source"
-    private const val KEY_AUTO_CHECK = "auto_check"
+    private const val KEY_AUTO_UPDATE = "auto_update"
+    // Legacy pre-rename key; migrated to KEY_AUTO_UPDATE on init.
+    private const val KEY_LEGACY_TOGGLE = "auto_check"
     private const val KEY_LAST_CHECK_MS = "last_check_ms"
     private const val KEY_LAST_NOTIFIED_CODE = "last_notified_code"
     private const val KEY_PENDING_URL = "pending_url"
@@ -40,10 +44,26 @@ object UpdateSettings {
     private val _source = MutableStateFlow(UpdateSource.STABLE)
     val source: StateFlow<UpdateSource> = _source.asStateFlow()
 
-    private val _autoCheck = MutableStateFlow(true)
-    val autoCheck: StateFlow<Boolean> = _autoCheck.asStateFlow()
+    private val _autoUpdate = MutableStateFlow(true)
+    val autoUpdate: StateFlow<Boolean> = _autoUpdate.asStateFlow()
 
     @Volatile private var prefs: SharedPreferences? = null
+
+    /**
+     * Resolve the Auto Update toggle across the pref-key rename: the
+     * new `auto_update` key wins when present, otherwise the legacy
+     * `auto_check` value carries over, otherwise default ON.
+     */
+    internal fun resolveAutoUpdate(
+        hasNew: Boolean,
+        newValue: Boolean,
+        hasLegacy: Boolean,
+        legacyValue: Boolean
+    ): Boolean = when {
+        hasNew -> newValue
+        hasLegacy -> legacyValue
+        else -> true
+    }
 
     @Synchronized
     fun init(context: Context) {
@@ -52,7 +72,21 @@ object UpdateSettings {
             .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         prefs = p
         _source.value = UpdateSource.fromId(p.getString(KEY_SOURCE, null))
-        _autoCheck.value = p.getBoolean(KEY_AUTO_CHECK, true)
+        val hasNew = p.contains(KEY_AUTO_UPDATE)
+        val hasLegacy = p.contains(KEY_LEGACY_TOGGLE)
+        _autoUpdate.value = resolveAutoUpdate(
+            hasNew = hasNew,
+            newValue = p.getBoolean(KEY_AUTO_UPDATE, true),
+            hasLegacy = hasLegacy,
+            legacyValue = p.getBoolean(KEY_LEGACY_TOGGLE, true)
+        )
+        if (hasLegacy) {
+            // One-time migration: persist under the new key, drop the old.
+            p.edit {
+                putBoolean(KEY_AUTO_UPDATE, _autoUpdate.value)
+                remove(KEY_LEGACY_TOGGLE)
+            }
+        }
     }
 
     private fun requirePrefs(): SharedPreferences =
@@ -65,9 +99,12 @@ object UpdateSettings {
         clearPending()
     }
 
-    fun setAutoCheck(value: Boolean) {
-        requirePrefs().edit { putBoolean(KEY_AUTO_CHECK, value) }
-        _autoCheck.value = value
+    fun setAutoUpdate(value: Boolean) {
+        requirePrefs().edit {
+            putBoolean(KEY_AUTO_UPDATE, value)
+            remove(KEY_LEGACY_TOGGLE)
+        }
+        _autoUpdate.value = value
     }
 
     fun lastCheckMs(): Long = requirePrefs().getLong(KEY_LAST_CHECK_MS, 0L)
