@@ -13,7 +13,6 @@ import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.net.URI
 import java.security.SecureRandom
-import java.util.Base64
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
@@ -378,8 +377,8 @@ object ProfileBundle {
             put("version", VERSION)
             put("kdf", "PBKDF2WithHmacSHA256")
             put("iterations", KDF_ITERATIONS)
-            put("salt", Base64.getEncoder().encodeToString(salt))
-            put("iv", Base64.getEncoder().encodeToString(iv))
+            put("salt", android.util.Base64.encodeToString(salt, android.util.Base64.NO_WRAP))
+            put("iv", android.util.Base64.encodeToString(iv, android.util.Base64.NO_WRAP))
             put("cipher", "AES-256-GCM")
             put("payload", "profile.json.enc")
         }
@@ -421,10 +420,10 @@ object ProfileBundle {
         }
         val encrypted = payload ?: throw BundleException("Bundle payload missing")
         val salt = runCatching {
-            Base64.getDecoder().decode(manifest.optString("salt"))
+            android.util.Base64.decode(manifest.optString("salt"), android.util.Base64.NO_WRAP)
         }.getOrNull() ?: throw BundleException("Bundle manifest is corrupt")
         val iv = runCatching {
-            Base64.getDecoder().decode(manifest.optString("iv"))
+            android.util.Base64.decode(manifest.optString("iv"), android.util.Base64.NO_WRAP)
         }.getOrNull() ?: throw BundleException("Bundle manifest is corrupt")
         val iterations = manifest.optInt("iterations", KDF_ITERATIONS)
         return try {
