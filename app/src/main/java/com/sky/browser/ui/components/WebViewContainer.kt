@@ -2026,6 +2026,7 @@ fun WebViewContainer(
                                     // (read gate = cookies opt-in in the
                                     // tool; payload previews capped).
                                     if (com.sky.browser.mcp.McpSettings.state.value.enabled &&
+                                        com.sky.browser.mcp.McpCapture.wsCaptureArmed &&
                                         !(currentAuthCompatExceptions &&
                                             com.sky.browser.privacy.AuthCompat.isAuthCompatUrl(url))
                                     ) {
