@@ -442,10 +442,10 @@ object UpdateManager {
 
     private fun extractPromptIntent(intent: Intent): Intent? =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            intent.getParcelableExtra(PackageInstaller.EXTRA_INTENT, Intent::class.java)
+            intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)
         } else {
             @Suppress("DEPRECATION")
-            intent.getParcelableExtra(PackageInstaller.EXTRA_INTENT)
+            intent.getParcelableExtra(Intent.EXTRA_INTENT)
         }
 
     private fun isForeground(context: Context): Boolean {
