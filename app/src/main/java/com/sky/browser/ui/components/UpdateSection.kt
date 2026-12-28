@@ -114,7 +114,9 @@ fun LazyListScope.updateItems() {
                     )
                     Text(
                         text = "Automatically check, download, and install a newer " +
-                            "${source.label.lowercase()} build from the selected source.",
+                            "${source.label.lowercase()} build from the selected source. " +
+                            "Silent on Android 12+ when allowed; otherwise the " +
+                            "system asks first.",
                         fontSize = 11.5.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
