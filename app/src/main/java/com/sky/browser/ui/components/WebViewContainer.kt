@@ -904,6 +904,12 @@ fun WebViewContainer(
     val mediaOriginUrl = remember(tabId) {
         java.util.concurrent.atomic.AtomicReference<String?>(initialUrl)
     }
+    // CookieManager resolved on the UI thread at WebView creation;
+    // shouldInterceptRequest (background) must never resolve a profile
+    // (ProfileStore is @UiThread-only, dev-53 crash on open).
+    val cachedCookieManager = remember(tabId) {
+        java.util.concurrent.atomic.AtomicReference<android.webkit.CookieManager?>(null)
+    }
     var defaultUserAgent by remember { mutableStateOf<String?>(null) }
     var customVideoView by remember { mutableStateOf<View?>(null) }
     var customVideoCallback by remember { mutableStateOf<WebChromeClient.CustomViewCallback?>(null) }
@@ -1414,8 +1420,10 @@ fun WebViewContainer(
         if (!sameWebView || previousConfig?.blockThirdPartyCookies != blockThirdPartyCookies ||
             previousConfig?.profileId != effectiveProfileId
         ) {
-            WebViewProfileManager.configureCookies(
-                webView, effectiveProfileId, blockThirdPartyCookies
+            cachedCookieManager.set(
+                WebViewProfileManager.configureCookies(
+                    webView, effectiveProfileId, blockThirdPartyCookies
+                )
             )
         }
         lastDocumentStartConfig.value = config
@@ -1776,7 +1784,9 @@ fun WebViewContainer(
 
                         // Cookie Policy (applied to this WebView's profile, not to the
                         // process-wide default profile)
-                        WebViewProfileManager.configureCookies(this, effectiveProfileId, blockThirdPartyCookies)
+                        cachedCookieManager.set(
+                            WebViewProfileManager.configureCookies(this, effectiveProfileId, blockThirdPartyCookies)
+                        )
                         // Never send X-Requested-With: com.sky.browser;
                         // stock Chrome sends no app identifier header.
                         com.sky.browser.privacy.RequestedWithHeader.suppress(this)
@@ -1910,7 +1920,16 @@ fun WebViewContainer(
                                 // Fallback where Chromium still adds
                                 // X-Requested-With: re-issue safe GET/HEAD
                                 // auth-compat requests without it.
-                                if (com.sky.browser.privacy.RequestedWithHeader.shouldReissue(
+                                // Background thread: use only the CookieManager
+                                // cached on the UI thread at creation. Never
+                                // resolve a profile here (dev-53 crash); when
+                                // uncached, fall through to Chromium.
+                                val interceptCookieManager = cachedCookieManager.get()
+                                    ?: WebViewProfileManager.cachedCookieManagerFor(
+                                        currentEffectiveProfileId
+                                    )
+                                if (interceptCookieManager != null &&
+                                    com.sky.browser.privacy.RequestedWithHeader.shouldReissue(
                                         uri.toString(), request.method,
                                         request.requestHeaders,
                                         currentAuthCompatExceptions
@@ -1918,10 +1937,7 @@ fun WebViewContainer(
                                 ) {
                                     com.sky.browser.privacy.RequestedWithHeader
                                         .reissueWithoutHeader(
-                                            request,
-                                            WebViewProfileManager.cookieManagerFor(
-                                                currentEffectiveProfileId
-                                            )
+                                            request, interceptCookieManager
                                         )?.let { return it }
                                 }
                                 return super.shouldInterceptRequest(view, request)
