@@ -1140,10 +1140,14 @@ object McpTools {
                 .put("profileId", profile.id)
                 .put("name", profile.displayName)
                 .put("current", profile.id == vm.currentProfileId.value)
+                .put("isDefault", profile.id ==
+                    WebViewProfileManager.DEFAULT_PROFILE_ID)
                 .put("inScope", McpSettings.profileInScope(profile.id))
                 .put("locked", vm.mcpProfileLocked(profile.id)))
         }
-        return jsonResult(JSONObject().put("profiles", profiles))
+        return jsonResult(JSONObject()
+            .put("currentProfileId", vm.currentProfileId.value)
+            .put("profiles", profiles))
     }
 
     private fun switchProfile(args: JSONObject): JSONObject {
@@ -5602,10 +5606,24 @@ object McpTools {
                 results[key]={ok:false,error:'password fields are never filled'};
                 return;}
               if(type==='checkbox'||type==='radio'){
-                el.checked=!!v;
-                el.dispatchEvent(new Event('input',{bubbles:true}));
-                el.dispatchEvent(new Event('change',{bubbles:true}));
-                results[key]={ok:true,checked:el.checked};filled++;return;}
+                var target=el;
+                if(type==='radio'&&typeof v==='string'){
+                  // Radio group: select the member whose value matches,
+                  // not merely the first element with that name.
+                  var group=scope.querySelectorAll(
+                    'input[type="radio"][name="'+
+                    (el.name||key).replace(/"/g,'')+'"]');
+                  target=null;
+                  for(var gi=0;gi<group.length;gi++){
+                    if(group[gi].value===v){target=group[gi];break;}}
+                  if(!target){results[key]={ok:false,
+                    error:'no radio option matches value'};return;}
+                }
+                target.checked=type==='radio'?true:!!v;
+                target.dispatchEvent(new Event('input',{bubbles:true}));
+                target.dispatchEvent(new Event('change',{bubbles:true}));
+                results[key]={ok:true,checked:target.checked,
+                  value:target.value};filled++;return;}
               if(el.tagName==='SELECT'){
                 var want=String(v);var matched=false;
                 for(var i=0;i<el.options.length;i++){
@@ -5627,8 +5645,13 @@ object McpTools {
             var submitted=false;
             if($submit){var form=scope.tagName==='FORM'?scope
                 :(scope.querySelector?scope.querySelector('form'):null);
-              if(form){if(form.requestSubmit)form.requestSubmit();
-                else form.submit();submitted=true;}}
+              if(form){
+                // requestSubmit can throw Illegal invocation in
+                // WebView for some forms; fall back to submit().
+                try{if(form.requestSubmit)form.requestSubmit();
+                  else form.submit();}
+                catch(e){try{form.submit();}catch(e2){}}
+                submitted=true;}}
             return {filled:filled,results:results,submitted:submitted};})()
         """.trimIndent())
         if (result.has("error")) {
@@ -5690,9 +5713,23 @@ object McpTools {
             // Synthetic touches do not scroll natively in WebView;
             // apply the equivalent scroll so the gesture has effect.
             var dx=fx-tx,dy=fy-ty;
-            if(target===document.body||target===document.documentElement){
-              window.scrollBy(dx,dy);
-            }else if(target.scrollBy){target.scrollBy(dx,dy);}
+            // Walk up from the touch target to a genuinely scrollable
+            // ancestor; elementFromPoint usually lands on a plain
+            // child whose scrollBy is a no-op. Page scroll is the
+            // fallback so a page swipe always has effect.
+            var scroller=null;var node=target;
+            while(node&&node!==document.body&&
+                  node!==document.documentElement){
+              var oy=getComputedStyle(node).overflowY;
+              var ox=getComputedStyle(node).overflowX;
+              if(((oy==='auto'||oy==='scroll')&&
+                   node.scrollHeight>node.clientHeight)||
+                 ((ox==='auto'||ox==='scroll')&&
+                   node.scrollWidth>node.clientWidth)){
+                scroller=node;break;}
+              node=node.parentElement;}
+            if(scroller)scroller.scrollBy(dx,dy);
+            else window.scrollBy(dx,dy);
             return {swiped:true,from:{x:fx,y:fy},to:{x:tx,y:ty},
               scrollBefore:before,
               scrollAfter:{x:window.scrollX,y:window.scrollY},
@@ -6154,7 +6191,15 @@ object McpTools {
                 }
             McpBatch5.saveGroups(appContext(), profileId, emptyList())
         }
-        val gone = vm.profiles.value.none { it.id == profileId }
+        // profiles StateFlow can lag the repository write while the
+        // UI is unsubscribed (background); poll briefly so deleted /
+        // remainingProfiles report the real end state.
+        var gone = vm.profiles.value.none { it.id == profileId }
+        var waited = 0
+        while (!gone && waited < 3000) {
+            Thread.sleep(150); waited += 150
+            gone = vm.profiles.value.none { it.id == profileId }
+        }
         return jsonResult(JSONObject()
             .put("deleted", gone)
             .put("profileId", profileId)
@@ -6186,7 +6231,12 @@ object McpTools {
                 it.copy(displayName = name)
             }
         }
-        val renamed = vm.profiles.value.firstOrNull { it.id == profileId }
+        var renamed = vm.profiles.value.firstOrNull { it.id == profileId }
+        var waited = 0
+        while (renamed?.displayName != name && waited < 3000) {
+            Thread.sleep(150); waited += 150
+            renamed = vm.profiles.value.firstOrNull { it.id == profileId }
+        }
         return jsonResult(JSONObject()
             .put("profileId", profileId)
             .put("previousName", profile.displayName)
