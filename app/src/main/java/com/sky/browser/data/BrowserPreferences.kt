@@ -35,6 +35,7 @@ class BrowserPreferences(context: Context) {
         private const val KEY_READER_THEME = "pref_reader_theme"
         private const val KEY_READER_FONT_SIZE = "pref_reader_font_size"
         private const val KEY_READER_IS_SERIF = "pref_reader_is_serif"
+        private const val KEY_OPEN_EXTERNAL_APP = "pref_open_external_app_enabled"
     }
 
     fun getTotalBlockedCount(): Long {
@@ -238,6 +239,17 @@ class BrowserPreferences(context: Context) {
 
     fun setReaderSerif(isSerif: Boolean) {
         prefs.edit { putBoolean(KEY_READER_IS_SERIF, isSerif) }
+    }
+
+    /**
+     * Open non-web links/intents in external apps. Default ON = the
+     * historical behaviour; OFF holds them in Sky's prompt.
+     */
+    fun isOpenExternalAppEnabled(): Boolean =
+        prefs.getBoolean(KEY_OPEN_EXTERNAL_APP, true)
+
+    fun setOpenExternalAppEnabled(enabled: Boolean) {
+        prefs.edit { putBoolean(KEY_OPEN_EXTERNAL_APP, enabled) }
     }
 }
 

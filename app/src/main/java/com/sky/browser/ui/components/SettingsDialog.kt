@@ -69,6 +69,8 @@ fun SettingsScreen(
     onToggleHideCookieBanners: (Boolean) -> Unit = {},
     pageTextZoom: Int = 100,
     onPageTextZoomChange: (Int) -> Unit = {},
+    openExternalAppEnabled: Boolean = true,
+    onToggleOpenExternalApp: (Boolean) -> Unit = {},
     onOpenRepository: () -> Unit = {},
     onOpenClearData: () -> Unit,
     onDismiss: () -> Unit,
@@ -106,7 +108,7 @@ fun SettingsScreen(
     )
     val showNewTab = matches("new tab page layout style home")
     val showMedia = matches("media background playback play youtube audio video")
-    val showDownloads = matches("downloads download provider external manager 1dm adm idm")
+    val showDownloads = matches("downloads download provider external manager 1dm adm idm open links external apps intent tel mailto")
     val showDefaultBrowser = matches("default browser open links role")
     val showPrivacy1 = matches("privacy security ad tracker blocker block third party cookies")
     val showPrivacy2 = matches(
@@ -645,6 +647,39 @@ fun SettingsScreen(
                                     }
                                 }
                             }
+                        }
+
+                        HorizontalDivider(
+                            modifier = Modifier.padding(vertical = 12.dp),
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)
+                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Open Links in External Apps",
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = if (openExternalAppEnabled) {
+                                        "tel:, mailto:, market: and app intent links " +
+                                            "open in their app immediately"
+                                    } else {
+                                        "External links are held in Sky first — " +
+                                            "you choose: open externally, copy, or stay"
+                                    },
+                                    fontSize = 11.5.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Switch(
+                                checked = openExternalAppEnabled,
+                                onCheckedChange = onToggleOpenExternalApp
+                            )
                         }
                     }
                 }
