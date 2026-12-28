@@ -2,6 +2,7 @@ package com.sky.browser
 
 import com.sky.browser.update.UpdateManager
 import com.sky.browser.update.UpdateSettings
+import com.sky.browser.update.UpdateSource
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -118,5 +119,11 @@ class AutoUpdateUnitTest {
                 sdkInt = 36, canInstall = false, hasSha256 = false
             )
         )
+    }
+
+    @Test
+    fun defaultSource_followsInstalledBuild() {
+        assertEquals(UpdateSource.BETA, UpdateSource.defaultFor("dev-67"))
+        assertEquals(UpdateSource.STABLE, UpdateSource.defaultFor("1.1.39"))
     }
 }

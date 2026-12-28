@@ -262,8 +262,10 @@ For Google Play, build an Android App Bundle instead:
 
 **Auto Update:** Settings → Updates picks the source — **Stable**
 (official Latest release) or **Beta** (rolling `dev` prerelease) —
-and the **Auto Update** toggle. With Auto Update on, Sky checks daily
-and on launch, then automatically downloads, sha256-verifies, and
+and the **Auto Update** toggle. With Auto Update on, Sky checks every 6 hours
+and on launch (1-hour throttle); the default source follows the
+installed build (dev installs track Beta, stable installs track
+Stable), and changing the source or toggle checks immediately, then automatically downloads, sha256-verifies, and
 installs a newer build from the selected source: silently on
 Android 12+ when the system allows a self-update without user action,
 otherwise via the system install prompt. If Sky may not install

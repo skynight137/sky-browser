@@ -78,7 +78,7 @@ fun LazyListScope.updateItems() {
                         selected = source == option,
                         onClick = {
                             UpdateSettings.setSource(option)
-                            UpdateManager.scheduleAutoUpdate(context)
+                            UpdateManager.checkAfterSettingsChange(context)
                         }
                     )
                     Column {
@@ -125,7 +125,7 @@ fun LazyListScope.updateItems() {
                     checked = autoUpdate,
                     onCheckedChange = {
                         UpdateSettings.setAutoUpdate(it)
-                        UpdateManager.scheduleAutoUpdate(context)
+                        UpdateManager.checkAfterSettingsChange(context)
                     }
                 )
             }

@@ -15,6 +15,15 @@ enum class UpdateSource(val id: String, val label: String) {
     companion object {
         fun fromId(id: String?): UpdateSource =
             entries.firstOrNull { it.id == id } ?: STABLE
+
+        /**
+         * Default channel follows the installed build: a dev/beta
+         * install (versionName dev-N) tracks Beta, a stable install
+         * tracks Stable. Without this a dev user silently checked
+         * Stable (older Latest) forever and never self-updated.
+         */
+        fun defaultFor(installedVersionName: String): UpdateSource =
+            if (installedVersionName.startsWith("dev")) BETA else STABLE
     }
 }
 
@@ -71,7 +80,9 @@ object UpdateSettings {
         val p = context.applicationContext
             .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         prefs = p
-        _source.value = UpdateSource.fromId(p.getString(KEY_SOURCE, null))
+        _source.value = p.getString(KEY_SOURCE, null)
+            ?.let { UpdateSource.fromId(it) }
+            ?: UpdateSource.defaultFor(com.sky.browser.BuildConfig.VERSION_NAME)
         val hasNew = p.contains(KEY_AUTO_UPDATE)
         val hasLegacy = p.contains(KEY_LEGACY_TOGGLE)
         _autoUpdate.value = resolveAutoUpdate(

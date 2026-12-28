@@ -34,7 +34,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 /**
  * Auto Update engine (Xi, 2026-12-28): with Auto Update ON, a newer
  * build on the chosen source (stable = official Latest, beta = dev
- * prerelease) is checked for daily + on launch, then downloaded,
+ * prerelease) is checked for every 6 hours + on launch (1h throttle), then downloaded,
  * sha256-verified, and installed automatically. On Android 12+ the
  * install runs through a [PackageInstaller] session with
  * [PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED] (plus the
@@ -53,8 +53,8 @@ object UpdateManager {
     private const val NOTIFICATION_ID = 8932
     private const val NOTIFICATION_ID_SUCCESS = 8933
     private const val NOTIFICATION_ID_PROMPT = 8934
-    private const val CHECK_INTERVAL_MS = 24L * 60 * 60 * 1000
-    private const val LAUNCH_CHECK_THROTTLE_MS = 12L * 60 * 60 * 1000
+    private const val CHECK_INTERVAL_MS = 6L * 60 * 60 * 1000
+    private const val LAUNCH_CHECK_THROTTLE_MS = 60L * 60 * 1000
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -115,6 +115,11 @@ object UpdateManager {
                 UpdateSettings.clearPending()
             } else {
                 _status.value = Status.Available(pending)
+                // Resume an interrupted Auto Update: a pending newer
+                // build installs on next launch without a manual tap.
+                if (UpdateSettings.autoUpdate.value) {
+                    startAutoInstall(context.applicationContext, pending)
+                }
             }
         }
         scheduleAutoUpdate(context)
@@ -176,7 +181,17 @@ object UpdateManager {
         }
     }
 
-    /** Daily inexact alarm; receiver reschedules itself and after boot. */
+    /** Check right away after the toggle/source changes (Auto Update ON). */
+    fun checkAfterSettingsChange(context: Context) {
+        if (BuildConfig.FDROID) return
+        UpdateSettings.init(context)
+        scheduleAutoUpdate(context)
+        if (UpdateSettings.autoUpdate.value) {
+            checkNow(context, notify = true, autoInstall = true)
+        }
+    }
+
+    /** 6-hour inexact alarm; receiver reschedules itself and after boot. */
     fun scheduleAutoUpdate(context: Context) {
         if (BuildConfig.FDROID) return
         UpdateSettings.init(context)
