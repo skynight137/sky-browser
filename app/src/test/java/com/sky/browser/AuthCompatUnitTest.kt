@@ -207,4 +207,47 @@ class AuthCompatUnitTest {
             documentStartChangeRequiresReload(base, base, "https://example.com/")
         )
     }
+
+    @Test
+    fun requestedWithHeaderStrippedFromReissuedHeaders() {
+        val sanitized = com.sky.browser.privacy.RequestedWithHeader.sanitizedHeaders(
+            mapOf(
+                "X-Requested-With" to "com.sky.browser",
+                "x-requested-with" to "com.sky.browser",
+                "User-Agent" to "Mozilla/5.0 Chrome/159",
+                "Accept" to "text/html",
+                "Host" to "github.com",
+                "Accept-Encoding" to "gzip, deflate, br"
+            )
+        )
+        assertFalse(sanitized.keys.any { it.equals("X-Requested-With", true) })
+        assertEquals("Mozilla/5.0 Chrome/159", sanitized["User-Agent"])
+        assertEquals("text/html", sanitized["Accept"])
+        assertFalse(sanitized.containsKey("Host"))
+        assertFalse(sanitized.containsKey("Accept-Encoding"))
+    }
+
+    @Test
+    fun reissueOnlySafeAuthCompatRequests() {
+        val rwh = com.sky.browser.privacy.RequestedWithHeader
+        assertTrue(rwh.shouldReissue("https://github.com/signup", "GET", null, true))
+        assertTrue(rwh.shouldReissue("https://geo.captcha-delivery.com/x", "HEAD", null, true))
+        // Bodies are not exposed to shouldInterceptRequest.
+        assertFalse(rwh.shouldReissue("https://github.com/signup", "POST", null, true))
+        // Non-auth-compat traffic stays on Chromium.
+        assertFalse(rwh.shouldReissue("https://example.com/", "GET", null, true))
+        // Range/media and websocket upgrades stay on Chromium.
+        assertFalse(
+            rwh.shouldReissue(
+                "https://github.com/video", "GET", mapOf("Range" to "bytes=0-"), true
+            )
+        )
+        assertFalse(
+            rwh.shouldReissue(
+                "https://github.com/ws", "GET", mapOf("Upgrade" to "websocket"), true
+            )
+        )
+        // User turned auth-compat exceptions off.
+        assertFalse(rwh.shouldReissue("https://github.com/signup", "GET", null, false))
+    }
 }
