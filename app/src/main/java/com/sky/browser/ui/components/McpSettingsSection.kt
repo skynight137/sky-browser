@@ -140,9 +140,11 @@ fun LazyListScope.mcpSettingsItems(holder: McpSettingsHolder, enabled: Boolean) 
     if (enabled) {
         item(key = "mcp_token") { McpTokenCard(holder) }
         item(key = "mcp_optins") { McpOptInsCard(holder) }
-        item(key = "mcp_scope") { McpScopeCard(holder) }
         item(key = "mcp_ocr") { McpOcrCard() }
         item(key = "mcp_log") { McpLogCard() }
+        // Profile scope last: with many profiles its list is long and
+        // must not bury OCR and the main controls above it (Xi, v92).
+        item(key = "mcp_scope") { McpScopeCard(holder) }
     }
 }
 
