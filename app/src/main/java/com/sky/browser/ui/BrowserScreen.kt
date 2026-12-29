@@ -761,20 +761,66 @@ fun BrowserScreen(
                 onExportProfileBundle = { profileId, password, result ->
                     viewModel.exportProfileBundle(profileId, password, result)
                 },
-                onImportProfileBundle = { bytes, password, result ->
-                    viewModel.importProfileBundle(bytes, password) { imported, error ->
-                        result(imported?.displayName, error)
+                onPeekImport = { bytes, password, result ->
+                    viewModel.viewModelScopeLaunch {
+                        runCatching { viewModel.peekImportEntries(bytes, password) }
+                            .onSuccess { entries ->
+                                result(entries.map { it.index to it.displayName }, null)
+                            }
+                            .onFailure { result(null, it.message ?: "Import failed") }
+                        password.fill('\u0000')
+                    }
+                },
+                onImportArchive = { bytes, password, indices, overwrite, result ->
+                    viewModel.viewModelScopeLaunch {
+                        runCatching {
+                            viewModel.importArchiveEntries(bytes, password, indices, overwrite)
+                        }.onSuccess { imported ->
+                            result(
+                                "Imported ${imported.size} profile(s) incl. cookies: " +
+                                    imported.joinToString { it.displayName },
+                                null
+                            )
+                        }.onFailure { result(null, it.message ?: "Import failed") }
+                        password.fill('\u0000')
                     }
                 },
                 tabCounts = viewModel.normalTabs.collectAsStateWithLifecycle().value
                     .groupingBy { it.profileId }.eachCount(),
-                onBulkExportProfiles = { exportProfiles ->
-                    viewModel.bulkExportProfiles(exportProfiles.map { it.id }) { count, error ->
-                        android.widget.Toast.makeText(
-                            context,
-                            error ?: "Exported $count profile(s) to Downloads (no cookies)",
-                            android.widget.Toast.LENGTH_LONG
-                        ).show()
+                onBulkExportProfiles = { exportProfiles, password, result ->
+                    viewModel.bulkExportProfilesArchive(
+                        exportProfiles.map { it.id }, password
+                    ) { archive, error ->
+                        if (archive != null) {
+                            val note = if (archive.skippedLocked > 0) {
+                                " (${archive.skippedLocked} locked skipped)"
+                            } else ""
+                            result(archive.bytes, archive.exported, null)
+                            if (note.isNotEmpty()) {
+                                android.widget.Toast.makeText(
+                                    context,
+                                    "Exporting ${archive.exported} profile(s) " +
+                                        "incl. cookies$note",
+                                    android.widget.Toast.LENGTH_LONG
+                                ).show()
+                            }
+                        } else {
+                            result(null, 0, error)
+                        }
+                    }
+                },
+                onBulkDeleteProfiles = { deleteProfiles, result ->
+                    viewModel.viewModelScopeLaunch {
+                        runCatching {
+                            viewModel.bulkDeleteProfiles(deleteProfiles.map { it.id })
+                        }.onSuccess { r ->
+                            val skipped = if (r.skipped.isEmpty()) "" else
+                                "; skipped: ${r.skipped.joinToString()}"
+                            result(
+                                "Deleted ${r.deleted.size} profile(s): " +
+                                    r.deleted.joinToString() + skipped, null
+                            )
+                        }.onFailure { result(null, it.message ?: "Delete failed") }
                     }
                 },
                 onDismiss = { viewModel.dismissSheet() }
