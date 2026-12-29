@@ -1212,10 +1212,11 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
      */
     suspend fun bulkDeleteProfiles(profileIds: List<String>): BulkDeleteResult {
         val deleted = mutableListOf<String>()
+        val deletedIds = mutableSetOf<String>()
         val skipped = mutableListOf<String>()
         for (profileId in profileIds.distinct()) {
             val profile = repository.getProfile(profileId)
-            val remaining = profiles.value.size - deleted.size
+            val remaining = profiles.value.count { it.id !in deletedIds }
             when {
                 profile == null -> skipped += profileId
                 profileId == _currentProfileId.value ||
@@ -1232,6 +1233,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                     delay(600)
                     WebViewProfileManager.deleteProfile(context, profileId)
                     deleted += profile.displayName
+                    deletedIds += profileId
                 }
             }
         }
