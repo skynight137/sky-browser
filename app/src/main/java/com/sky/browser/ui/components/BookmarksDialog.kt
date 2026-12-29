@@ -4,7 +4,8 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -36,7 +37,7 @@ import kotlinx.coroutines.withContext
 
 private const val MAX_BOOKMARK_IMPORT_BYTES = 5 * 1024 * 1024
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun BookmarksScreen(
     bookmarks: List<Bookmark>,
@@ -54,6 +55,11 @@ fun BookmarksScreen(
     var searchQuery by remember { mutableStateOf("") }
     var selectedFolder by remember { mutableStateOf("All") }
     var bookmarkToEdit by remember { mutableStateOf<Bookmark?>(null) }
+    var selectedIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    var showMoveDialog by remember { mutableStateOf(false) }
+    fun toggleSelected(id: Long) {
+        selectedIds = if (id in selectedIds) selectedIds - id else selectedIds + id
+    }
 
     val availableFolders = remember(bookmarks) {
         val distinct = bookmarks
@@ -343,6 +349,21 @@ fun BookmarksScreen(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.fillMaxSize()
             ) {
+                item {
+                    BulkSelectionBar(
+                        selectedCount = selectedIds.size,
+                        onSelectAll = { selectedIds = filteredBookmarks.map { it.id }.toSet() },
+                        onClear = { selectedIds = emptySet() },
+                        actions = listOf(
+                            "Delete" to {
+                                bookmarks.filter { it.id in selectedIds }
+                                    .forEach { onDeleteBookmark(it) }
+                                selectedIds = emptySet()
+                            },
+                            "Move to folder…" to { showMoveDialog = true }
+                        )
+                    )
+                }
                 items(filteredBookmarks, key = { it.id }) { bm ->
                     val folderLabel = bm.folderName.trim().ifBlank { "Mobile Bookmarks" }
                     Surface(
@@ -355,7 +376,13 @@ fun BookmarksScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(14.dp))
-                            .clickable { onNavigate(bm.url) }
+                            .combinedClickable(
+                                onClick = {
+                                    if (selectedIds.isNotEmpty()) toggleSelected(bm.id)
+                                    else onNavigate(bm.url)
+                                },
+                                onLongClick = { toggleSelected(bm.id) }
+                            )
                             .testTag("bookmark_item_${bm.id}")
                     ) {
                         Row(
@@ -364,6 +391,10 @@ fun BookmarksScreen(
                                 .padding(horizontal = 14.dp, vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
+                            if (selectedIds.isNotEmpty()) {
+                                BulkSelectionMark(selected = bm.id in selectedIds)
+                                Spacer(modifier = Modifier.width(8.dp))
+                            }
                             Box(
                                 modifier = Modifier
                                     .size(38.dp)
@@ -450,6 +481,49 @@ fun BookmarksScreen(
                 }
             }
         }
+    }
+
+    if (showMoveDialog) {
+        var newFolder by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showMoveDialog = false },
+            title = { Text("Move ${selectedIds.size} bookmarks", fontWeight = FontWeight.Bold) },
+            text = {
+                Column {
+                    availableFolders.filter { it != "All" }.forEach { folder ->
+                        TextButton(onClick = {
+                            bookmarks.filter { it.id in selectedIds }.forEach {
+                                onUpdateBookmark?.invoke(it.copy(folderName = folder))
+                            }
+                            selectedIds = emptySet()
+                            showMoveDialog = false
+                        }) { Text(folder) }
+                    }
+                    OutlinedTextField(
+                        value = newFolder,
+                        onValueChange = { newFolder = it },
+                        label = { Text("New folder") },
+                        singleLine = true
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = newFolder.isNotBlank(),
+                    onClick = {
+                        bookmarks.filter { it.id in selectedIds }.forEach {
+                            onUpdateBookmark?.invoke(
+                                it.copy(folderName = newFolder.trim().take(80)))
+                        }
+                        selectedIds = emptySet()
+                        showMoveDialog = false
+                    }
+                ) { Text("Move") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showMoveDialog = false }) { Text("Cancel") }
+            }
+        )
     }
 
     bookmarkToEdit?.let { target ->

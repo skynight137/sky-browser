@@ -600,6 +600,12 @@ fun BrowserScreen(
                 onNewTab = { viewModel.createNewTab() },
                 onCloseAllTabs = { viewModel.closeAllTabs() },
                 onTogglePrivateMode = { viewModel.togglePrivateMode() },
+                onMoveTabsToProfile = { moveTabs, targetProfileId ->
+                    moveTabs.forEach { tab ->
+                        viewModel.mcpOpenTab(tab.url, targetProfileId)
+                    }
+                    moveTabs.forEach { viewModel.closeTab(it.id) }
+                },
                 canReopenClosedTab = canReopenClosedTab,
                 onReopenClosedTab = { viewModel.reopenLastClosedTab() },
                 onDismiss = { viewModel.dismissSheet() },
@@ -690,6 +696,15 @@ fun BrowserScreen(
                 onDeleteDownload = { viewModel.deleteDownloadItem(it) },
                 downloadProgress = downloadProgress,
                 onCancelDownload = { viewModel.cancelDownloadItem(it) },
+                onRetryDownload = { item ->
+                    viewModel.handleDownloadRequest(
+                        url = item.url, userAgent = "", contentDisposition = "",
+                        mimetype = item.mimeType, contentLength = -1,
+                        originatingTabId = null,
+                        originatingProfileId = item.profileId,
+                        isPrivateOrigin = false, requireConfirmation = false
+                    )
+                },
                 onDismiss = { viewModel.dismissSheet() },
                 modifier = Modifier.fillMaxSize()
             )
@@ -1127,6 +1142,8 @@ private fun SettingsOverlay(
                     }
                 }
             },
+            currentProfileId = viewModel.currentProfileId
+                .collectAsStateWithLifecycle().value,
             onOpenClearData = onOpenClearData,
             onDismiss = remember(viewModel) { { viewModel.dismissSheet() } },
             modifier = Modifier.fillMaxSize()

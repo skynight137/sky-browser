@@ -521,6 +521,19 @@ object McpTools {
                 JSONObject().put("imageBase64", prop("string", "OCR this image instead of capturing the tab."))
                     .put("maxChars", prop("integer", "Cap, default 50000."))
                     .put("tabId", tabId)))
+            .put(tool("bulk_action", "Bulk actions with array parameters, scoped to the current profile: action=close_tabs (tabIds), close_other_tabs (keepTabId), move_tabs_to_profile (tabIds+targetProfileId), delete_bookmarks/move_bookmarks (ids, folderName), delete_history (ids|domains|fromMs/toMs), delete_downloads/retry_downloads (ids), block_domains/unblock_domains (domains), userscripts_enable/disable/delete (ids), export_profiles (profileIds, files in Downloads, no cookies), clear_site_data (domains: cookies+site storage). Destructive actions require confirm=true. Requires the evaluate_js opt-in.",
+                JSONObject().put("action", prop("string", "Bulk action name."))
+                    .put("tabIds", JSONObject().put("type","array").put("description","Tab ids."))
+                    .put("keepTabId", prop("string", "Tab to keep for close_other_tabs (default active)."))
+                    .put("targetProfileId", prop("string", "Destination profile for move_tabs_to_profile."))
+                    .put("ids", JSONObject().put("type","array").put("description","Numeric ids (bookmarks/history/downloads/userscripts)."))
+                    .put("domains", JSONObject().put("type","array").put("description","Domain names."))
+                    .put("folderName", prop("string", "Destination folder for move_bookmarks."))
+                    .put("fromMs", prop("integer", "History range start epoch ms."))
+                    .put("toMs", prop("integer", "History range end epoch ms."))
+                    .put("profileIds", JSONObject().put("type","array").put("description","Profiles to export (default current)."))
+                    .put("confirm", prop("boolean", "Must be true for destructive actions.")),
+                listOf("action")))
 
     }
 
@@ -705,6 +718,7 @@ object McpTools {
         "named_session" -> namedSession(args)
         "screenshot_diff" -> screenshotDiff(args)
         "ocr_screenshot" -> ocrScreenshot(args)
+        "bulk_action" -> bulkAction(args)
         else -> throw McpToolException("Unknown tool: $name")
     }
 
@@ -6482,6 +6496,283 @@ object McpTools {
 
     // ---- Batch 7 (Xi: userscript manage, element picker, named
     // sessions, screenshot diff, OCR — agent hands, app-related only) ----
+
+    // ---- Bulk action (Xi batch): one tool, array parameters ----
+    // Every action is scoped to the current profile (dataProfileId gate)
+    // except export_profiles/move_tabs_to_profile targets, which must
+    // also be in MCP scope + unlocked. Destructive actions need
+    // confirm=true. Requires the evaluate_js opt-in (mutation class).
+
+    private fun bulkAction(args: JSONObject): JSONObject {
+        requireInteractionOptIn("bulk_action")
+        val action = args.optString("action").lowercase()
+            .ifBlank { throw McpToolException("action is required") }
+        val profileId = dataProfileId()
+        val vm = viewModel()
+        fun strArray(key: String): List<String> {
+            val arr = args.optJSONArray(key) ?: return emptyList()
+            return (0 until minOf(arr.length(), 500))
+                .map { arr.optString(it).trim() }.filter { it.isNotBlank() }
+                .distinct()
+        }
+        fun longArray(key: String): List<Long> {
+            val arr = args.optJSONArray(key) ?: return emptyList()
+            return (0 until minOf(arr.length(), 500))
+                .map { arr.optLong(it) }.filter { it > 0 }.distinct()
+        }
+        fun requireConfirm() {
+            if (!args.optBoolean("confirm", false)) {
+                throw McpToolException("bulk_action $action requires confirm=true.")
+            }
+        }
+        fun scopedProfile(id: String) {
+            if (!McpSettings.profileInScope(id)) {
+                throw McpToolException("Profile $id is not in MCP scope.")
+            }
+            if (vm.mcpProfileLocked(id)) {
+                throw McpToolException(
+                    "Profile $id is device-auth locked; unlock it in the app first.")
+            }
+            if (vm.profiles.value.none { it.id == id }) {
+                throw McpToolException("Profile not found: $id")
+            }
+        }
+        fun result(done: Int, extra: JSONObject = JSONObject()): JSONObject =
+            jsonResult(JSONObject().put("action", action)
+                .put("profileId", profileId).put("done", done).also {
+                    extra.keys().forEach { k -> it.put(k, extra.get(k)) }
+                })
+        return when (action) {
+            "close_tabs", "close_other_tabs", "move_tabs_to_profile" -> {
+                val tabs = vm.normalTabs.value.filter { it.profileId == profileId }
+                val keepId = args.optString("keepTabId")
+                    .ifBlank { vm.activeTabId.value }
+                val targets = when (action) {
+                    "close_other_tabs" -> tabs.filter { it.id != keepId }
+                    else -> {
+                        val ids = strArray("tabIds").toSet()
+                        if (ids.isEmpty()) {
+                            throw McpToolException("tabIds array is required")
+                        }
+                        tabs.filter { it.id in ids }
+                    }
+                }
+                if (action == "move_tabs_to_profile") {
+                    val targetId = args.optString("targetProfileId")
+                        .ifBlank { throw McpToolException("targetProfileId is required") }
+                    if (targetId == profileId) {
+                        throw McpToolException("targetProfileId is the current profile")
+                    }
+                    scopedProfile(targetId)
+                    // Move = open same URLs in target profile, close here.
+                    // Scroll/form state is not copied (same as tab_duplicate).
+                    val opened = targets.map { tab ->
+                        onMain { vm.mcpOpenTab(tab.url, targetId) }
+                    }
+                    onMain { targets.forEach { vm.closeTab(it.id) } }
+                    result(targets.size, JSONObject()
+                        .put("targetProfileId", targetId)
+                        .put("openedTabIds", JSONArray(opened))
+                        .put("note", "URLs reopened in target profile; " +
+                            "scroll/form state is not copied."))
+                } else {
+                    requireConfirm()
+                    onMain { targets.forEach { vm.closeTab(it.id) } }
+                    result(targets.size, JSONObject()
+                        .put("closedTabIds", JSONArray(targets.map { it.id })))
+                }
+            }
+            "delete_bookmarks", "move_bookmarks" -> {
+                val ids = longArray("ids").toSet()
+                if (ids.isEmpty()) throw McpToolException("ids array is required")
+                val items = runBlocking {
+                    vm.repository.getBookmarks(profileId).first()
+                        .filter { it.id in ids }
+                }
+                if (action == "delete_bookmarks") {
+                    requireConfirm()
+                    runBlocking { items.forEach { vm.repository.deleteBookmark(it) } }
+                    result(items.size)
+                } else {
+                    val folder = args.optString("folderName").trim()
+                        .ifBlank { throw McpToolException("folderName is required") }
+                        .take(80)
+                    runBlocking {
+                        items.forEach {
+                            vm.repository.updateBookmark(it.copy(folderName = folder))
+                        }
+                    }
+                    result(items.size, JSONObject().put("folderName", folder))
+                }
+            }
+            "delete_history" -> {
+                requireConfirm()
+                val ids = longArray("ids").toSet()
+                val domains = strArray("domains").mapNotNull {
+                    com.sky.browser.privacy.BlockedDomains.normalize(it)
+                }.toSet()
+                val fromMs = if (args.has("fromMs")) args.optLong("fromMs") else null
+                val toMs = if (args.has("toMs")) args.optLong("toMs") else null
+                if (ids.isEmpty() && domains.isEmpty() && fromMs == null && toMs == null) {
+                    throw McpToolException(
+                        "ids, domains, or fromMs/toMs range is required")
+                }
+                val items = runBlocking {
+                    vm.repository.getHistory(profileId).first().filter { h ->
+                        (ids.isNotEmpty() && h.id in ids) ||
+                            (domains.isNotEmpty() &&
+                                McpLog.domainOf(h.url)?.removePrefix("www.") in domains) ||
+                            ((fromMs != null || toMs != null) &&
+                                (fromMs == null || h.visitedAt >= fromMs) &&
+                                (toMs == null || h.visitedAt <= toMs))
+                    }
+                }
+                runBlocking { items.forEach { vm.repository.deleteHistoryItem(it.id) } }
+                result(items.size)
+            }
+            "delete_downloads", "retry_downloads" -> {
+                val ids = longArray("ids").toSet()
+                if (ids.isEmpty()) throw McpToolException("ids array is required")
+                val items = runBlocking {
+                    vm.repository.getDownloads(profileId).first()
+                        .filter { it.id in ids }
+                }
+                if (action == "delete_downloads") {
+                    requireConfirm()
+                    runBlocking {
+                        items.forEach { vm.repository.deleteDownloadItem(it.id) }
+                    }
+                    result(items.size)
+                } else {
+                    var queued = 0
+                    for (item in items) {
+                        if (!item.url.startsWith("http")) continue
+                        onMain {
+                            vm.handleDownloadRequest(
+                                url = item.url, userAgent = "",
+                                contentDisposition = "", mimetype = item.mimeType,
+                                contentLength = -1, originatingTabId = null,
+                                originatingProfileId = profileId,
+                                isPrivateOrigin = false,
+                                requireConfirmation = false
+                            )
+                        }
+                        queued++
+                    }
+                    result(queued, JSONObject().put("note",
+                        "Re-queued through the download manager; " +
+                            "track with list_downloads."))
+                }
+            }
+            "block_domains", "unblock_domains" -> {
+                val domains = strArray("domains").mapNotNull {
+                    com.sky.browser.privacy.BlockedDomains.normalize(it)
+                }
+                if (domains.isEmpty()) {
+                    throw McpToolException("domains array is required")
+                }
+                val blocked = action == "block_domains"
+                var list: Set<String> = emptySet()
+                for (domain in domains) {
+                    list = com.sky.browser.privacy.BlockedDomains
+                        .setBlocked(profileId, domain, blocked)
+                }
+                result(domains.size, JSONObject()
+                    .put("blocked", blocked)
+                    .put("blockedDomains", JSONArray(list.sorted())))
+            }
+            "userscripts_enable", "userscripts_disable", "userscripts_delete" -> {
+                val ids = longArray("ids").toSet()
+                if (ids.isEmpty()) throw McpToolException("ids array is required")
+                val manager = com.sky.browser.userscripts.UserScriptManager
+                val scripts = manager.scripts.value.filter { it.id in ids }
+                when (action) {
+                    "userscripts_delete" -> {
+                        requireConfirm()
+                        runBlocking { scripts.forEach { manager.delete(it) } }
+                    }
+                    else -> runBlocking {
+                        scripts.forEach {
+                            manager.setEnabled(it, action == "userscripts_enable")
+                        }
+                    }
+                }
+                result(scripts.size, JSONObject()
+                    .put("names", JSONArray(scripts.map { it.name })))
+            }
+            "export_profiles" -> {
+                val ids = strArray("profileIds")
+                    .ifEmpty { listOf(profileId) }
+                ids.forEach { scopedProfile(it) }
+                val tabId = resolveTabId(JSONObject())
+                val webView = awaitWebView(tabId)
+                    ?: throw McpToolException("Tab WebView is not loaded." + backgroundNote())
+                val dir = downloadsDir(webView)
+                val files = JSONArray()
+                for (id in ids) {
+                    val export = profileExportJson(id)
+                    val name = vm.profiles.value.first { it.id == id }.displayName
+                    val filename = McpBatch5.sanitizeFilename(
+                        "sky-profile-${name.lowercase()}", "sky-profile-export", ".json"
+                    )
+                    val file = java.io.File(dir, filename)
+                    file.writeText(export.toString(2))
+                    files.put(JSONObject().put("profileId", id)
+                        .put("filename", file.name).put("path", file.absolutePath)
+                        .put("sizeBytes", file.length()))
+                }
+                result(ids.size, JSONObject().put("files", files)
+                    .put("cookiesIncluded", false))
+            }
+            "clear_site_data" -> {
+                requireConfirm()
+                val domains = strArray("domains").mapNotNull {
+                    com.sky.browser.privacy.BlockedDomains.normalize(it)
+                }
+                if (domains.isEmpty()) {
+                    throw McpToolException("domains array is required")
+                }
+                var cookiesRemoved = 0
+                onMain {
+                    val manager = WebViewProfileManager.cookieManagerFor(profileId)
+                    val storage = android.webkit.WebStorage.getInstance()
+                    for (domain in domains) {
+                        for (scheme in listOf("https", "http")) {
+                            for (host in listOf(domain, "www.$domain")) {
+                                val url = "$scheme://$host/"
+                                val header = manager.getCookie(url) ?: continue
+                                for (cookie in UserScriptCookies
+                                    .parseCookieHeader(header)) {
+                                    manager.setCookie(url,
+                                        "${cookie.name}=; Max-Age=0; Path=/; Domain=$domain")
+                                    manager.setCookie(url,
+                                        "${cookie.name}=; Max-Age=0; Path=/")
+                                    cookiesRemoved++
+                                }
+                            }
+                        }
+                        runCatching {
+                            storage.deleteOrigin("https://$domain")
+                            storage.deleteOrigin("http://$domain")
+                            storage.deleteOrigin("https://www.$domain")
+                            storage.deleteOrigin("http://www.$domain")
+                        }
+                    }
+                    manager.flush()
+                }
+                result(domains.size, JSONObject()
+                    .put("cookiesRemoved", cookiesRemoved)
+                    .put("siteStorageCleared", true))
+            }
+            else -> throw McpToolException(
+                "action must be close_tabs|close_other_tabs|" +
+                    "move_tabs_to_profile|delete_bookmarks|move_bookmarks|" +
+                    "delete_history|delete_downloads|retry_downloads|" +
+                    "block_domains|unblock_domains|userscripts_enable|" +
+                    "userscripts_disable|userscripts_delete|export_profiles|" +
+                    "clear_site_data")
+        }
+    }
 
     private fun userscriptManage(args: JSONObject): JSONObject {
         requireInteractionOptIn("userscript_manage")

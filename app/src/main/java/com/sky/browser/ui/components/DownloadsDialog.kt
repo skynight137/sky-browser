@@ -1,7 +1,8 @@
 package com.sky.browser.ui.components
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -25,7 +26,7 @@ import com.sky.browser.data.model.DownloadItem
 import java.text.SimpleDateFormat
 import java.util.*
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun DownloadsScreen(
     downloads: List<DownloadItem>,
@@ -34,10 +35,15 @@ fun DownloadsScreen(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
     downloadProgress: Map<Long, DownloadProgressInfo> = emptyMap(),
-    onCancelDownload: (Long) -> Unit = onDeleteDownload
+    onCancelDownload: (Long) -> Unit = onDeleteDownload,
+    onRetryDownload: ((DownloadItem) -> Unit)? = null
 ) {
     val timeFormatter = remember { SimpleDateFormat("MMM d, h:mm a", Locale.getDefault()) }
     var downloadToDelete by remember { mutableStateOf<DownloadItem?>(null) }
+    var selectedIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    fun toggleSelected(id: Long) {
+        selectedIds = if (id in selectedIds) selectedIds - id else selectedIds + id
+    }
 
     Scaffold(
         topBar = {
@@ -121,6 +127,27 @@ fun DownloadsScreen(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.fillMaxSize()
             ) {
+                item {
+                    BulkSelectionBar(
+                        selectedCount = selectedIds.size,
+                        onSelectAll = { selectedIds = downloads.map { it.id }.toSet() },
+                        onClear = { selectedIds = emptySet() },
+                        actions = listOfNotNull(
+                            "Delete" to {
+                                downloads.filter { it.id in selectedIds }
+                                    .forEach { onDeleteDownload(it.id) }
+                                selectedIds = emptySet()
+                            },
+                            onRetryDownload?.let { retry ->
+                                "Retry" to {
+                                    downloads.filter { it.id in selectedIds }
+                                        .forEach { retry(it) }
+                                    selectedIds = emptySet()
+                                }
+                            }
+                        )
+                    )
+                }
                 items(downloads, key = { it.id }) { item ->
                     Surface(
                         shape = RoundedCornerShape(14.dp),
@@ -132,7 +159,13 @@ fun DownloadsScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(14.dp))
-                            .clickable { onOpenFile(item) }
+                            .combinedClickable(
+                                onClick = {
+                                    if (selectedIds.isNotEmpty()) toggleSelected(item.id)
+                                    else onOpenFile(item)
+                                },
+                                onLongClick = { toggleSelected(item.id) }
+                            )
                             .testTag("download_item_${item.id}")
                     ) {
                         Row(
@@ -141,6 +174,10 @@ fun DownloadsScreen(
                                 .padding(horizontal = 14.dp, vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
+                            if (selectedIds.isNotEmpty()) {
+                                BulkSelectionMark(selected = item.id in selectedIds)
+                                Spacer(modifier = Modifier.width(8.dp))
+                            }
                             Box(
                                 modifier = Modifier
                                     .size(38.dp)
