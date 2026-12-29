@@ -9,11 +9,10 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
-    <!-- Auto Update: install downloaded APKs (silent self-update on
-         Android 12+ when the system allows it, install prompt as
-         fallback), boot reschedule of the daily Auto Update run. -->
+    <!-- Check Update: notify about newer builds; the user downloads
+         and installs manually via the normal Android prompt. Boot
+         reschedule of the periodic check. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
-    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- Web permissions: a site Allow grant only works when the app itself
          holds the Android permission, so declare them and request at
@@ -93,14 +92,7 @@
             android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
-                <action android:name="com.sky.browser.action.AUTO_UPDATE" />
-            </intent-filter>
-        </receiver>
-        <receiver
-            android:name="com.sky.browser.update.UpdateInstallReceiver"
-            android:exported="false">
-            <intent-filter>
-                <action android:name="com.sky.browser.action.UPDATE_INSTALL_STATUS" />
+                <action android:name="com.sky.browser.action.CHECK_UPDATE" />
             </intent-filter>
         </receiver>
     </application>

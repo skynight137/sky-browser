@@ -30,19 +30,18 @@ import com.sky.browser.update.UpdateSettings
 import com.sky.browser.update.UpdateSource
 
 /**
- * Settings > Updates: Auto Update source beta/stable (Xi, 2026-12-26;
- * full auto install 2026-12-28). Stable tracks the official Latest
- * release; beta tracks the rolling dev prerelease. With Auto Update
- * on, a newer build from the selected source is checked for,
- * downloaded, and installed automatically; Check now and
- * Download & install stay as the manual path.
+ * Settings > Updates: Check Update source beta/stable (Xi,
+ * 2026-12-29). Stable tracks the official Latest release; beta
+ * tracks the rolling dev prerelease. With Check Update on, Sky
+ * checks when the app is opened and notifies once per new version;
+ * the user downloads and installs it manually.
  */
 fun LazyListScope.updateItems() {
     item(key = "updates_section") {
         val context = LocalContext.current
         LaunchedEffect(context) { UpdateManager.init(context) }
         val source by UpdateSettings.source.collectAsState()
-        val autoUpdate by UpdateSettings.autoUpdate.collectAsState()
+        val checkUpdate by UpdateSettings.checkUpdate.collectAsState()
         val status by UpdateManager.status.collectAsState()
 
         GlassySettingsCard(
@@ -107,24 +106,23 @@ fun LazyListScope.updateItems() {
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Auto Update",
+                        text = "Check Update",
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Medium,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "Automatically check, download, and install a newer " +
-                            "${source.label.lowercase()} build from the selected source. " +
-                            "Silent on Android 12+ when allowed; otherwise the " +
-                            "system asks first.",
+                        text = "When you open Sky, check for a newer " +
+                            "${source.label.lowercase()} build and notify you once. " +
+                            "You download and install it yourself.",
                         fontSize = 11.5.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
                 Switch(
-                    checked = autoUpdate,
+                    checked = checkUpdate,
                     onCheckedChange = {
-                        UpdateSettings.setAutoUpdate(it)
+                        UpdateSettings.setCheckUpdate(it)
                         UpdateManager.checkAfterSettingsChange(context)
                     }
                 )
@@ -138,7 +136,6 @@ fun LazyListScope.updateItems() {
                 is UpdateManager.Status.Available ->
                     "Update available: ${s.info.versionName} (${s.info.source.label.lowercase()})"
                 is UpdateManager.Status.Downloading -> "Downloading… ${s.percent}%"
-                UpdateManager.Status.Installing -> "Installing…"
                 is UpdateManager.Status.Failed -> s.message
             }
             if (statusText != null) {
@@ -153,8 +150,7 @@ fun LazyListScope.updateItems() {
                 OutlinedButton(
                     onClick = { UpdateManager.checkNow(context, notify = false) },
                     enabled = status !is UpdateManager.Status.Checking &&
-                        status !is UpdateManager.Status.Downloading &&
-                        status !is UpdateManager.Status.Installing
+                        status !is UpdateManager.Status.Downloading
                 ) { Text("Check now") }
                 if (status is UpdateManager.Status.Available) {
                     Spacer(modifier = Modifier.width(8.dp))

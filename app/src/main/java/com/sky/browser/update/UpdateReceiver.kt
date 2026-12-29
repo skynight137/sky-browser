@@ -5,9 +5,9 @@ import android.content.Context
 import android.content.Intent
 
 /**
- * Periodic Auto Update run (daily inexact alarm) and boot reschedule.
- * Runs only when Auto Update is enabled; a newer build on the chosen
- * source is downloaded, verified, and installed by [UpdateManager].
+ * Legacy alarm/boot receiver: Check Update no longer runs in the
+ * background (Xi, 2026-12-29). Any legacy alarm is cancelled here;
+ * checks and notifications happen only when the app is opened.
  */
 class UpdateReceiver : BroadcastReceiver() {
 
@@ -15,20 +15,17 @@ class UpdateReceiver : BroadcastReceiver() {
         UpdateSettings.init(context)
         when (intent?.action) {
             Intent.ACTION_BOOT_COMPLETED -> {
-                UpdateManager.scheduleAutoUpdate(context)
+                UpdateManager.scheduleCheckUpdate(context)
             }
-            ACTION_AUTO_UPDATE -> {
-                if (UpdateSettings.autoUpdate.value) {
-                    UpdateManager.checkNow(context, notify = true, autoInstall = true)
-                }
-                // setInexactRepeating keeps firing; re-arm anyway so a
-                // source/Auto Update change is reflected.
-                UpdateManager.scheduleAutoUpdate(context)
+            ACTION_CHECK_UPDATE -> {
+                // Legacy periodic alarm from an older build: cancel it,
+                // never check or notify from the background.
+                UpdateManager.scheduleCheckUpdate(context)
             }
         }
     }
 
     companion object {
-        const val ACTION_AUTO_UPDATE = "com.sky.browser.action.AUTO_UPDATE"
+        const val ACTION_CHECK_UPDATE = "com.sky.browser.action.CHECK_UPDATE"
     }
 }
