@@ -173,7 +173,7 @@ class MainActivity : ComponentActivity() {
         com.sky.browser.mcp.McpService.sync(this)
         com.sky.browser.foreground.KeepRunForegroundService.sync(this)
         com.sky.browser.update.UpdateManager.init(this)
-        com.sky.browser.update.UpdateManager.autoUpdateOnLaunch(this)
+        com.sky.browser.update.UpdateManager.checkUpdateOnLaunch(this)
         enableEdgeToEdge()
         enableHighRefreshRate()
 
@@ -302,8 +302,7 @@ class MainActivity : ComponentActivity() {
         }
 
         // Tapping an update notification downloads the pending build
-        // and opens the system install prompt (manual path; Auto
-        // Update installs by itself when it can).
+        // and opens the normal Android install prompt for the user.
         if (intent?.getBooleanExtra(
                 com.sky.browser.update.UpdateManager.EXTRA_UPDATE_ACTION, false
             ) == true

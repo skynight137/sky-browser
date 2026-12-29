@@ -260,19 +260,18 @@ For Google Play, build an Android App Bundle instead:
 
 ## 📦 Install & Updates (Obtainium)
 
-**Auto Update:** Settings → Updates picks the source — **Stable**
+**Check Update:** Settings → Updates picks the source — **Stable**
 (official Latest release) or **Beta** (rolling `dev` prerelease) —
-and the **Auto Update** toggle. With Auto Update on, Sky checks every 6 hours
-and on launch (1-hour throttle); the default source follows the
-installed build (dev installs track Beta, stable installs track
-Stable), and changing the source or toggle checks immediately, then automatically downloads, sha256-verifies, and
-installs a newer build from the selected source: silently on
-Android 12+ when the system allows a self-update without user action,
-otherwise via the system install prompt. If Sky may not install
-packages yet, it notifies and asks for that permission instead of
-claiming a silent install; a build without sha256 metadata is never
-auto-installed. **Check now** and **Download & install** remain the
-manual path. The F-Droid build has no self-update; F-Droid delivers
+and the **Check Update** toggle. With Check Update on, Sky checks
+every 6 hours and on launch (1-hour throttle); the default source
+follows the installed build (dev installs track Beta, stable
+installs track Stable), and changing the source or toggle checks
+immediately. When a newer build exists, Sky notifies you with the
+version and channel — nothing downloads or installs in the
+background. Tap the notification (or **Download & install** in
+Settings) to download the sha256-verified APK and confirm the
+normal Android install prompt yourself. **Check now** checks on
+demand. The F-Droid build has no Check Update; F-Droid delivers
 its updates.
 
 **Release policy (L-017):** an official **Latest** release is published
