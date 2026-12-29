@@ -1332,7 +1332,7 @@ object McpTools {
         }
         requireCookieUrl(url)
         val cookies = onMain {
-            val manager = WebViewProfileManager.cookieManagerFor(profileId)
+            val manager = WebViewProfileManager.cookieManagerForCreating(appContext(), profileId)
             manager.flush()
             var header = manager.getCookie(url)
             if (header.isNullOrBlank()) {
@@ -1398,7 +1398,7 @@ object McpTools {
             }
         }
         onMain {
-            val manager = WebViewProfileManager.cookieManagerFor(profileId)
+            val manager = WebViewProfileManager.cookieManagerForCreating(appContext(), profileId)
             setStrings.forEach { manager.setCookie(url, it) }
             manager.flush()
         }
@@ -2279,7 +2279,7 @@ object McpTools {
         val vm = viewModel()
         var cookiesRemoved = 0
         onMain {
-            val manager = WebViewProfileManager.cookieManagerFor(profileId)
+            val manager = WebViewProfileManager.cookieManagerForCreating(appContext(), profileId)
             for (scheme in listOf("https", "http")) {
                 for (host in listOf(domain, "www.$domain")) {
                     val url = "$scheme://$host/"
@@ -4908,7 +4908,7 @@ object McpTools {
         val cookieLatch = CountDownLatch(1)
         onMain {
             runCatching {
-                WebViewProfileManager.cookieManagerFor(profileId)
+                WebViewProfileManager.cookieManagerForCreating(appContext(), profileId)
                     .removeAllCookies { cookieLatch.countDown() }
             }.onFailure { cookieLatch.countDown() }
             runCatching { android.webkit.WebStorage.getInstance().deleteAllData() }
@@ -4918,7 +4918,7 @@ object McpTools {
         }
         cookieLatch.await(5, TimeUnit.SECONDS)
         onMain {
-            runCatching { WebViewProfileManager.cookieManagerFor(profileId).flush() }
+            runCatching { WebViewProfileManager.cookieManagerForCreating(appContext(), profileId).flush() }
         }
         var tabsClosed = 0
         if (args.optBoolean("includeTabs", false)) {
@@ -6787,7 +6787,7 @@ object McpTools {
                 }
                 var cookiesRemoved = 0
                 onMain {
-                    val manager = WebViewProfileManager.cookieManagerFor(profileId)
+                    val manager = WebViewProfileManager.cookieManagerForCreating(appContext(), profileId)
                     val storage = android.webkit.WebStorage.getInstance()
                     for (domain in domains) {
                         for (scheme in listOf("https", "http")) {
