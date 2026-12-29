@@ -6,7 +6,9 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -38,7 +40,7 @@ import com.sky.browser.privacy.ProfileProxyManager
 import com.sky.browser.privacy.WebViewProfileManager
 import androidx.core.graphics.toColorInt
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun ProfileManagerDialog(
     profiles: List<BrowserProfile>,
@@ -60,9 +62,37 @@ fun ProfileManagerDialog(
     onImportProfileBundle: (ByteArray, CharArray, (String?, String?) -> Unit) -> Unit =
         { _, _, result -> result(null, "Import unavailable") },
     onDismiss: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    tabCounts: Map<String, Int> = emptyMap(),
+    onBulkExportProfiles: ((List<BrowserProfile>) -> Unit)? = null
 ) {
     var showCreateDialog by remember { mutableStateOf(false) }
+    var profileQuery by remember { mutableStateOf("") }
+    var sortMode by remember { mutableStateOf("last_used") }
+    var selectedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    fun toggleSelected(id: String) {
+        selectedIds = if (id in selectedIds) selectedIds - id else selectedIds + id
+    }
+    val visibleProfiles = remember(profiles, profileQuery, sortMode, tabCounts) {
+        val q = profileQuery.trim()
+        val filtered = if (q.isBlank()) profiles else profiles.filter {
+            it.displayName.contains(q, ignoreCase = true) ||
+                it.groupName.contains(q, ignoreCase = true) ||
+                it.id.contains(q, ignoreCase = true)
+        }
+        val sorted = when (sortMode) {
+            "name" -> filtered.sortedBy { it.displayName.lowercase() }
+            "tabs" -> filtered.sortedByDescending { tabCounts[it.id] ?: 0 }
+            else -> filtered.sortedByDescending {
+                maxOf(it.lastUsedAt, it.createdAt)
+            }
+        }
+        // Pinned first, then group/folder, keeping the chosen sort inside.
+        sorted.sortedWith(
+            compareByDescending<BrowserProfile> { it.pinned }
+                .thenBy { it.groupName.lowercase().ifBlank { "￿" } }
+        )
+    }
     var profileToEditFingerprint by remember { mutableStateOf<BrowserProfile?>(null) }
     var profileToDelete by remember { mutableStateOf<BrowserProfile?>(null) }
     var profileToExport by remember { mutableStateOf<BrowserProfile?>(null) }
@@ -210,13 +240,87 @@ fun ProfileManagerDialog(
                 }
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(12.dp))
+
+            OutlinedTextField(
+                value = profileQuery,
+                onValueChange = { profileQuery = it },
+                placeholder = { Text("Search profiles or groups…", fontSize = 13.sp) },
+                leadingIcon = {
+                    Icon(Icons.Default.Search, contentDescription = "Search profiles")
+                },
+                trailingIcon = if (profileQuery.isNotEmpty()) {
+                    {
+                        IconButton(onClick = { profileQuery = "" }) {
+                            Icon(Icons.Default.Close, contentDescription = "Clear search")
+                        }
+                    }
+                } else null,
+                singleLine = true,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth().testTag("profile_search_input")
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                listOf(
+                    "last_used" to "Last used",
+                    "name" to "Name",
+                    "tabs" to "Tab count"
+                ).forEach { (mode, label) ->
+                    FilterChip(
+                        selected = sortMode == mode,
+                        onClick = { sortMode = mode },
+                        label = { Text(label, fontSize = 12.sp) }
+                    )
+                }
+            }
+            BulkSelectionBar(
+                selectedCount = selectedIds.size,
+                onSelectAll = { selectedIds = visibleProfiles.map { it.id }.toSet() },
+                onClear = { selectedIds = emptySet() },
+                actions = listOfNotNull(
+                    onBulkExportProfiles?.let { export ->
+                        "Export" to {
+                            export(profiles.filter { it.id in selectedIds })
+                            selectedIds = emptySet()
+                        }
+                    },
+                    "Pin" to {
+                        profiles.filter { it.id in selectedIds }
+                            .forEach { onUpdateProfile(it.copy(pinned = true)) }
+                        selectedIds = emptySet()
+                    },
+                    "Unpin" to {
+                        profiles.filter { it.id in selectedIds }
+                            .forEach { onUpdateProfile(it.copy(pinned = false)) }
+                        selectedIds = emptySet()
+                    }
+                )
+            )
+            Spacer(modifier = Modifier.height(8.dp))
 
             LazyColumn(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                items(profiles, key = { it.id }) { profile ->
+                items(visibleProfiles, key = { it.id }) { profile ->
+                    val groupLabel = profile.groupName.trim()
+                    val showGroupHeader = groupLabel.isNotBlank() &&
+                        visibleProfiles.getOrNull(
+                            visibleProfiles.indexOf(profile) - 1
+                        )?.groupName?.trim() != groupLabel
+                    if (showGroupHeader) {
+                        Text(
+                            text = groupLabel.uppercase(),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(top = 4.dp, bottom = 2.dp)
+                        )
+                    }
                     val isCurrent = profile.id == currentProfileId
                     val pColor = try {
                         Color(profile.colorHex.toColorInt())
@@ -239,7 +343,16 @@ fun ProfileManagerDialog(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(16.dp))
-                            .clickable { onSelectProfile(profile.id) }
+                            .combinedClickable(
+                                onClick = {
+                                    if (selectedIds.isNotEmpty()) {
+                                        toggleSelected(profile.id)
+                                    } else {
+                                        onSelectProfile(profile.id)
+                                    }
+                                },
+                                onLongClick = { toggleSelected(profile.id) }
+                            )
                             .testTag("profile_item_${profile.id}")
                     ) {
                         Column(
@@ -251,6 +364,10 @@ fun ProfileManagerDialog(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
+                                if (selectedIds.isNotEmpty()) {
+                                    BulkSelectionMark(selected = profile.id in selectedIds)
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                }
                                 Box(
                                     modifier = Modifier
                                         .size(40.dp)
@@ -319,6 +436,60 @@ fun ProfileManagerDialog(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = buildString {
+                                            append("${tabCounts[profile.id] ?: 0} tabs")
+                                            if (profile.groupName.isNotBlank()) {
+                                                append(" · ${profile.groupName}")
+                                            }
+                                            append(
+                                                if (profile.lastUsedAt > 0) {
+                                                    " · last active " +
+                                                        java.text.SimpleDateFormat(
+                                                            "MMM d, h:mm a",
+                                                            androidx.compose.ui.platform.LocalConfiguration
+                                                                .current.locales[0]
+                                                        ).format(
+                                                            java.util.Date(profile.lastUsedAt)
+                                                        )
+                                                } else {
+                                                    " · never used"
+                                                }
+                                            )
+                                        },
+                                        fontSize = 11.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+
+                                IconButton(
+                                    onClick = {
+                                        onUpdateProfile(
+                                            profile.copy(pinned = !profile.pinned)
+                                        )
+                                    },
+                                    modifier = Modifier.size(32.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = if (profile.pinned) {
+                                            Icons.Filled.PushPin
+                                        } else {
+                                            Icons.Outlined.PushPin
+                                        },
+                                        contentDescription = if (profile.pinned) {
+                                            "Unpin profile"
+                                        } else {
+                                            "Pin profile"
+                                        },
+                                        tint = if (profile.pinned) {
+                                            pColor
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
+                                        modifier = Modifier.size(18.dp)
                                     )
                                 }
 
@@ -606,6 +777,10 @@ fun EditProfileFingerprintDialog(
         mutableStateOf(profile.forceTextSelectionEnabled)
     }
     var proxyUrl by remember { mutableStateOf(profile.proxyUrl) }
+    var selectedIcon by remember { mutableStateOf(profile.iconName) }
+    var selectedColor by remember { mutableStateOf(profile.colorHex) }
+    var groupName by remember { mutableStateOf(profile.groupName) }
+    var pinned by remember { mutableStateOf(profile.pinned) }
     var requireDeviceAuth by remember { mutableStateOf(profile.requireDeviceAuth) }
     var currentSeed by remember(profile.fingerprintSeed) { mutableStateOf(profile.fingerprintSeed) }
     var showClearConfirm by remember { mutableStateOf(false) }
@@ -654,6 +829,108 @@ fun EditProfileFingerprintDialog(
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                Text("Icon & color", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                Spacer(modifier = Modifier.height(6.dp))
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    items(
+                        listOf(
+                            "person" to Icons.Default.Person,
+                            "work" to Icons.Default.Work,
+                            "school" to Icons.Default.School,
+                            "science" to Icons.Default.Science,
+                            "shopping" to Icons.Default.ShoppingCart,
+                            "globe" to Icons.Default.Public,
+                            "star" to Icons.Default.Star,
+                            "code" to Icons.Default.Code
+                        )
+                    ) { (name, icon) ->
+                        val isSelected = selectedIcon == name
+                        Surface(
+                            shape = CircleShape,
+                            color = if (isSelected) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.surfaceVariant
+                            },
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clickable { selectedIcon = name }
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = icon,
+                                    contentDescription = name,
+                                    tint = if (isSelected) {
+                                        MaterialTheme.colorScheme.onPrimary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    items(
+                        listOf(
+                            "#3B82F6", "#10B981", "#8B5CF6", "#F59E0B",
+                            "#EC4899", "#06B6D4", "#EF4444"
+                        )
+                    ) { hex ->
+                        val isSelected = selectedColor.equals(hex, ignoreCase = true)
+                        Surface(
+                            shape = CircleShape,
+                            color = try {
+                                Color(hex.toColorInt())
+                            } catch (e: Exception) {
+                                MaterialTheme.colorScheme.primary
+                            },
+                            border = if (isSelected) {
+                                BorderStroke(2.dp, MaterialTheme.colorScheme.onSurface)
+                            } else {
+                                null
+                            },
+                            modifier = Modifier
+                                .size(32.dp)
+                                .clickable { selectedColor = hex }
+                        ) {}
+                    }
+                }
+                Spacer(modifier = Modifier.height(12.dp))
+                OutlinedTextField(
+                    value = groupName,
+                    onValueChange = { if (it.length <= 40) groupName = it },
+                    label = { Text("Group / folder (optional)") },
+                    placeholder = { Text("e.g. Work, Testing, Banking") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Pin to top", fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                        Text(
+                            "Pinned profiles stay first in the profile manager and MCP scope",
+                            fontSize = 10.5.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(checked = pinned, onCheckedChange = { pinned = it })
+                }
 
                 Spacer(modifier = Modifier.height(12.dp))
 
@@ -1063,7 +1340,11 @@ fun EditProfileFingerprintDialog(
                             hardwareNoiseEnabled = hardwareNoiseEnabled,
                             forceTextSelectionEnabled = forceTextSelectionEnabled,
                             proxyUrl = proxyUrl.trim(),
-                            requireDeviceAuth = requireDeviceAuth
+                            requireDeviceAuth = requireDeviceAuth,
+                            iconName = selectedIcon,
+                            colorHex = selectedColor,
+                            groupName = groupName.trim().take(40),
+                            pinned = pinned
                         )
                     )
                 },

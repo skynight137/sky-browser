@@ -766,6 +766,17 @@ fun BrowserScreen(
                         result(imported?.displayName, error)
                     }
                 },
+                tabCounts = viewModel.normalTabs.collectAsStateWithLifecycle().value
+                    .groupingBy { it.profileId }.eachCount(),
+                onBulkExportProfiles = { exportProfiles ->
+                    viewModel.bulkExportProfiles(exportProfiles.map { it.id }) { count, error ->
+                        android.widget.Toast.makeText(
+                            context,
+                            error ?: "Exported $count profile(s) to Downloads (no cookies)",
+                            android.widget.Toast.LENGTH_LONG
+                        ).show()
+                    }
+                },
                 onDismiss = { viewModel.dismissSheet() }
             )
         } else if (activeSheet == ActiveSheet.PRIVACY_SHIELD) {

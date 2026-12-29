@@ -928,6 +928,13 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         _isPrivateMode.value = false
         _currentProfileId.value = profileId
         preferences.setLastProfileId(profileId)
+        profiles.value.firstOrNull { it.id == profileId }?.let { target ->
+            viewModelScope.launch {
+                repository.updateProfile(
+                    target.copy(lastUsedAt = System.currentTimeMillis())
+                )
+            }
+        }
         profiles.value.firstOrNull { it.id == profileId }?.let(::applyProfileSettings)
         _activeTabId.value = ""
         _activeTabState.value = null
@@ -1246,6 +1253,70 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             com.sky.browser.data.ProfileBundle.encryptBundle(
                 json.toString().toByteArray(Charsets.UTF_8), password
             )
+        }
+    }
+
+    /**
+     * Bulk plain-JSON profile export (Xi bulk batch): one file per
+     * profile in public Downloads, cookies never included (bundle
+     * export is the cookie path). Locked profiles are skipped and
+     * reported, never exported silently.
+     */
+    fun bulkExportProfiles(
+        profileIds: List<String>,
+        onResult: (Int, String?) -> Unit
+    ) {
+        viewModelScope.launch {
+            var exported = 0
+            var skippedLocked = 0
+            val failure = runCatching {
+                for (profileId in profileIds.distinct()) {
+                    if (profileId == WebViewProfileManager.PRIVATE_PROFILE_ID) continue
+                    if (isProfileLocked(profileId)) {
+                        skippedLocked++
+                        continue
+                    }
+                    val profile = repository.getProfile(profileId) ?: continue
+                    val json = com.sky.browser.data.ProfileBundle.buildProfileJson(
+                        profile = profile,
+                        bookmarks = repository.getBookmarks(profileId).first(),
+                        history = repository.getHistory(profileId).first(),
+                        tabs = repository.getTabsForProfile(profileId).first(),
+                        shortcuts = repository.getCustomShortcuts(profileId).first(),
+                        siteExceptions = repository.exceptions.first()
+                            .filter { it.profileId == profileId },
+                        forceTextSelectionOverrides =
+                            repository.forceTextSelectionOverrides.first()
+                                .filter { it.profileId == profileId },
+                        visitedHosts = emptyList(),
+                        cookies = emptyList()
+                    )
+                    json.put("format", "sky-profile-export")
+                    json.put("cookiesIncluded", false)
+                    val safeName = profile.displayName
+                        .replace(Regex("[^A-Za-z0-9_-]"), "_")
+                        .ifBlank { "profile" }
+                    val written = withContext(Dispatchers.IO) {
+                        writeToPublicDownloads(
+                            json.toString(2).toByteArray(Charsets.UTF_8),
+                            "sky-profile-$safeName.json",
+                            "application/json"
+                        )
+                    }
+                    if (written != null) exported++
+                }
+            }.exceptionOrNull()
+            when {
+                failure != null -> onResult(exported, "Export failed: ${failure.message}")
+                exported == 0 && skippedLocked > 0 -> onResult(
+                    0, "No profiles exported: $skippedLocked locked profile(s) skipped"
+                )
+                skippedLocked > 0 -> onResult(
+                    exported,
+                    "Exported $exported profile(s); $skippedLocked locked skipped"
+                )
+                else -> onResult(exported, null)
+            }
         }
     }
 

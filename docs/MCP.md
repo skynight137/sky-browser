@@ -358,3 +358,12 @@ profile in Downloads, cookies never included), `clear_site_data`
 long-press selection mode with an action bar (tabs, bookmarks,
 history, downloads, blocked domains, user scripts, profiles,
 site data).
+
+
+## MCP profile scope picker
+
+Settings > MCP server > MCP PROFILE SCOPE: search/filter profiles by
+name, group, or id; select all / none / invert / only the active
+profile; the selected count is always shown and pinned profiles sort
+first. Unchecked profiles are invisible to MCP; device-auth locked
+profiles stay locked even when checked.
