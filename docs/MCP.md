@@ -45,7 +45,7 @@ and token.
 
 ## Tools
 
-120 tools: `list_tabs`, `open_tab`, `close_tab`, `navigate`, `reload`, `back`,
+125 tools: `list_tabs`, `open_tab`, `close_tab`, `navigate`, `reload`, `back`,
 `forward`, `get_page_text`, `get_html`, `screenshot` (PNG, downscaled,
 size-capped), `evaluate_js`, `list_profiles`, `switch_profile`,
 `get_cookies`, `set_cookies`, `activate_tab`, `click`, `type_text`, `scroll`,
@@ -71,7 +71,9 @@ size-capped), `evaluate_js`, `list_profiles`, `switch_profile`,
 `form_fill`, `swipe`, `zoom`, `media_control`, `download_manage`,
 `tab_duplicate`, `selection`, `http_request`, `ssl_info`, `create_profile`,
 `delete_profile`, `rename_profile`, `clone_profile`, `userscript_manage`, `element_picker`,
-`named_session`, `screenshot_diff`, `ocr_screenshot`, `bulk_action`.
+`named_session`, `screenshot_diff`, `ocr_screenshot`, `bulk_action`,
+`page_snapshot`, `wait_for_selector`, `screenshot_grid`,
+`download_to_agent`, `profile_search`.
 
 Interaction/config tools (`click`, `type_text`, `upload_file`, `press_key`,
 `hover`, `drag`, `select_option`, `set_checked`, `set_attribute`,
@@ -380,3 +382,25 @@ name, group, or id; select all / none / invert / only the active
 profile; the selected count is always shown and pinned profiles sort
 first. Unchecked profiles are invisible to MCP; device-auth locked
 profiles stay locked even when checked.
+
+
+## Batch 8 + compact audit
+
+- `page_snapshot`: one-call url/title/text/links/buttons/inputs/forms.
+- `wait_for_selector`: visible|hidden|attached|detached with timeout.
+- `screenshot_grid`: coordinate grid overlay; click CSS = grid / cssScale.
+- `download_to_agent`: completed download as base64, default cap 5MB,
+  hard cap 10MB, refused (never truncated) above cap, sha256 included.
+- `profile_search`: name/group search; numeric query is exact/prefix
+  name match, never profile-id hex.
+
+Compact audit (no breaking removal without a list): overlaps found are
+`wait_for` selector mode (subset of `wait_for_selector`),
+`get_page_text`/`extract_links`/`form_fill` reads (subset of
+`page_snapshot`), `screenshot` vs `screenshot_grid`,
+`list_profiles` vs `profile_search`, `list_downloads` vs
+`download_manage` list, `pdf_print` (system dialog) vs `print_to_pdf`
+(file), and single-item delete/clear tools vs `bulk_action`. All are
+kept: agents already call them by name, removal would break clients
+for no size gain. Prefer the batch-8 tools in new prompts; the older
+names are stable aliases, not deprecated removals.

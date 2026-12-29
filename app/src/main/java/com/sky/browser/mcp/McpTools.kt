@@ -536,6 +536,24 @@ object McpTools {
                     .put("confirm", prop("boolean", "Must be true for destructive actions.")),
                 listOf("action")))
 
+            .put(tool("page_snapshot", "One-call page snapshot: url, title, visible text (capped), links, buttons, inputs and forms summary. Read-only.",
+                JSONObject().put("maxChars", prop("integer", "Text cap, default 20000, max 100000."))
+                    .put("limit", prop("integer", "Max links/buttons/inputs each, default 50, cap 100."))
+                    .put("tabId", tabId)))
+            .put(tool("wait_for_selector", "Wait until a CSS selector reaches state visible|hidden|attached|detached (timeoutMs cap 30000).",
+                JSONObject().put("selector", prop("string", "CSS selector."))
+                    .put("state", prop("string", "visible (default), hidden, attached, or detached."))
+                    .put("timeoutMs", prop("integer", "Default 10000.")).put("tabId", tabId), listOf("selector")))
+            .put(tool("screenshot_grid", "Screenshot with a coordinate grid overlay (step px in image coordinates) for precise clicking; result text gives image size, innerWidth and cssScale (click CSS x = grid x / cssScale).",
+                JSONObject().put("step", prop("integer", "Grid step image px, default 100, 25..500."))
+                    .put("tabId", tabId)))
+            .put(tool("download_to_agent", "Send a completed current-profile download to the agent as base64 (id from list_downloads). Cap maxBytes default 5MB, hard cap 10MB; larger files are refused with size, never truncated silently.",
+                JSONObject().put("id", prop("integer", "Download id from list_downloads."))
+                    .put("maxBytes", prop("integer", "Size cap bytes, default 5242880, max 10485760.")), listOf("id")))
+            .put(tool("profile_search", "Search profiles by name or group (numeric query = exact/prefix name match, never profile-id hex). Returns profileId, name, group, pinned, current, inScope, locked.",
+                JSONObject().put("query", prop("string", "Name/group search text."))
+                    .put("limit", prop("integer", "Default 50, cap 100.")), listOf("query")))
+
     }
 
     // ---- Execution ----
@@ -720,6 +738,11 @@ object McpTools {
         "screenshot_diff" -> screenshotDiff(args)
         "ocr_screenshot" -> ocrScreenshot(args)
         "bulk_action" -> bulkAction(args)
+        "page_snapshot" -> pageSnapshot(args)
+        "wait_for_selector" -> waitForSelector(args)
+        "screenshot_grid" -> screenshotGrid(args)
+        "download_to_agent" -> downloadToAgent(args)
+        "profile_search" -> profileSearch(args)
         else -> throw McpToolException("Unknown tool: $name")
     }
 
@@ -7342,6 +7365,186 @@ object McpTools {
         } finally {
             bitmap.recycle()
         }
+    }
+
+    private fun pageSnapshot(args: JSONObject): JSONObject {
+        val tabId = resolveTabId(args)
+        val cap = args.optInt("maxChars", 20_000).coerceIn(1, 100_000)
+        val limit = args.optInt("limit", 50).coerceIn(1, 100)
+        val result = jsJson(tabId, """
+            (function(){var lim=$limit;
+            function vis(el){var r=el.getBoundingClientRect();return r.width>0&&r.height>0;}
+            function rect(el){var r=el.getBoundingClientRect();return {x:Math.round(r.x),y:Math.round(r.y),width:Math.round(r.width),height:Math.round(r.height)};}
+            var links=[],seen={};
+            document.querySelectorAll('a[href]').forEach(function(a){if(links.length>=lim)return;var h=a.href;if(seen[h])return;seen[h]=1;
+              links.push({text:(a.innerText||a.textContent||'').trim().slice(0,120),href:h,rect:rect(a),visible:vis(a)});});
+            var buttons=[];
+            document.querySelectorAll('button,[role=button],input[type=submit],input[type=button]').forEach(function(b){if(buttons.length>=lim)return;
+              buttons.push({text:(b.innerText||b.value||b.getAttribute('aria-label')||'').trim().slice(0,120),tag:b.tagName.toLowerCase(),type:b.type||null,disabled:!!b.disabled,rect:rect(b),visible:vis(b)});});
+            var inputs=[];
+            document.querySelectorAll('input,textarea,select').forEach(function(i){if(inputs.length>=lim)return;
+              inputs.push({tag:i.tagName.toLowerCase(),type:i.type||null,name:i.name||null,id:i.id||null,
+                placeholder:i.placeholder||null,label:(i.getAttribute('aria-label')||'').slice(0,120)||null,
+                value:i.type==='password'?null:String(i.value||'').slice(0,120),rect:rect(i),visible:vis(i)});});
+            var forms=[];
+            document.querySelectorAll('form').forEach(function(f){if(forms.length>=20)return;
+              forms.push({action:f.action||null,method:(f.method||'get').toLowerCase(),fields:f.querySelectorAll('input,textarea,select').length});});
+            var text=document.body?(document.body.innerText||''):'';
+            return {url:location.href,title:document.title,readyState:document.readyState,
+              innerWidth:window.innerWidth,innerHeight:window.innerHeight,
+              text:text.slice(0,$cap),textChars:text.length,textTruncated:text.length>$cap,
+              links:links,buttons:buttons,inputs:inputs,forms:forms};})()
+        """.trimIndent())
+        return jsonResult(result)
+    }
+
+    private fun waitForSelector(args: JSONObject): JSONObject {
+        val tabId = resolveTabId(args)
+        val selector = args.optString("selector").ifBlank { throw McpToolException("selector is required") }
+        val state = args.optString("state", "visible").lowercase()
+        if (state !in listOf("visible", "hidden", "attached", "detached")) {
+            throw McpToolException("state must be visible|hidden|attached|detached")
+        }
+        val timeoutMs = args.optLong("timeoutMs", 10_000).coerceIn(500, 30_000)
+        val script = """(function(){var els=document.querySelectorAll(${JSONObject.quote(selector)});
+            var visible=0;els.forEach(function(el){var r=el.getBoundingClientRect();
+              if(r.width>0&&r.height>0&&getComputedStyle(el).visibility!=='hidden'&&getComputedStyle(el).display!=='none')visible++;});
+            return {count:els.length,visibleCount:visible,url:location.href,title:document.title,readyState:document.readyState};})()"""
+        val started = System.currentTimeMillis()
+        while (true) {
+            val result = jsJson(tabId, script)
+            val count = result.optInt("count"); val visible = result.optInt("visibleCount")
+            val met = when (state) {
+                "visible" -> visible > 0
+                "hidden" -> visible == 0
+                "attached" -> count > 0
+                else -> count == 0
+            }
+            val elapsed = System.currentTimeMillis() - started
+            if (met) return jsonResult(result.put("state", state).put("elapsedMs", elapsed))
+            if (elapsed >= timeoutMs) {
+                throw McpToolException("wait_for_selector timed out after ${timeoutMs}ms (state=$state count=$count visible=$visible). url=${result.optString("url")} readyState=${result.optString("readyState")}")
+            }
+            Thread.sleep(250)
+        }
+    }
+
+    private fun screenshotGrid(args: JSONObject): JSONObject {
+        val tabId = resolveTabId(args)
+        val step = args.optInt("step", 100).coerceIn(25, 500)
+        val innerWidth = runCatching {
+            jsJson(tabId, "(function(){return {innerWidth:window.innerWidth,innerHeight:window.innerHeight};})()")
+        }.getOrNull()
+        val bitmap = captureBitmap(tabId, maxWidth = 4096)
+        try {
+            val canvas = Canvas(bitmap)
+            val line = android.graphics.Paint().apply {
+                color = android.graphics.Color.argb(160, 255, 0, 128); strokeWidth = 2f
+            }
+            val label = android.graphics.Paint().apply {
+                color = android.graphics.Color.argb(230, 255, 0, 128)
+                textSize = 28f; isFakeBoldText = true
+            }
+            var x = 0
+            while (x < bitmap.width) {
+                canvas.drawLine(x.toFloat(), 0f, x.toFloat(), bitmap.height.toFloat(), line)
+                canvas.drawText(x.toString(), x + 4f, 32f, label)
+                x += step
+            }
+            var y = 0
+            while (y < bitmap.height) {
+                canvas.drawLine(0f, y.toFloat(), bitmap.width.toFloat(), y.toFloat(), line)
+                canvas.drawText(y.toString(), 4f, y + 32f, label)
+                y += step
+            }
+            val out = ByteArrayOutputStream()
+            bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+            val png = out.toByteArray()
+            if (png.size > MAX_SCREENSHOT_BYTES) {
+                throw McpToolException("Grid screenshot exceeds ${MAX_SCREENSHOT_BYTES} bytes (${png.size}); use screenshot instead.")
+            }
+            val iw = innerWidth?.optInt("innerWidth", 0) ?: 0
+            val cssScale = if (iw > 0) bitmap.width.toDouble() / iw else 1.0
+            return JSONObject()
+                .put("content", JSONArray()
+                    .put(JSONObject().put("type", "text").put("text", JSONObject()
+                        .put("width", bitmap.width).put("height", bitmap.height)
+                        .put("step", step).put("innerWidth", iw)
+                        .put("cssScale", cssScale)
+                        .put("note", "Grid labels are image px. Click CSS coordinates = grid / cssScale.")
+                        .toString()))
+                    .put(JSONObject().put("type", "image")
+                        .put("data", Base64.encodeToString(png, Base64.NO_WRAP))
+                        .put("mimeType", "image/png")))
+                .put("isError", false)
+        } finally {
+            bitmap.recycle()
+        }
+    }
+
+    private fun downloadToAgent(args: JSONObject): JSONObject {
+        val profileId = dataProfileId()
+        val id = args.optLong("id", -1)
+        if (id < 0) throw McpToolException("id is required (from list_downloads)")
+        val maxBytes = args.optLong("maxBytes", 5_242_880).coerceIn(1, 10_485_760)
+        val vm = viewModel()
+        val item = runBlocking { vm.repository.getDownloads(profileId).first() }
+            .firstOrNull { it.id == id }
+            ?: throw McpToolException("Download not found in current profile: $id")
+        if (item.status != "COMPLETED") {
+            throw McpToolException("Download $id is ${item.status}, not COMPLETED.")
+        }
+        val uriText = item.fileUri?.takeIf { it.isNotBlank() }
+            ?: throw McpToolException("Download $id has no file URI recorded.")
+        val bytes = runCatching {
+            val uri = uriText.toUri()
+            if (uri.scheme == "file") {
+                java.io.File(uri.path ?: throw McpToolException("Bad file URI")).readBytes()
+            } else {
+                appContext().contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                    ?: throw McpToolException("Could not open download file.")
+            }
+        }.getOrElse { throw McpToolException("Could not read download file: ${it.message}") }
+        if (bytes.size > maxBytes) {
+            throw McpToolException("Download is ${bytes.size} bytes, exceeds maxBytes=$maxBytes (hard cap 10485760). Refused, not truncated.")
+        }
+        val sha = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(bytes).joinToString("") { "%02x".format(it) }
+        return jsonResult(JSONObject()
+            .put("id", item.id).put("filename", item.filename)
+            .put("mimeType", item.mimeType).put("sizeBytes", bytes.size)
+            .put("sha256", sha)
+            .put("base64", Base64.encodeToString(bytes, Base64.NO_WRAP)))
+    }
+
+    private fun profileSearch(args: JSONObject): JSONObject {
+        val query = args.optString("query").trim()
+        if (query.isBlank()) throw McpToolException("query is required")
+        val limit = args.optInt("limit", 50).coerceIn(1, 100)
+        val vm = viewModel()
+        val numeric = query.all { it.isDigit() }
+        val q = query.lowercase()
+        val matched = vm.profiles.value.filter { profile ->
+            val name = profile.displayName
+            if (numeric) {
+                name == query || name.startsWith(query)
+            } else {
+                name.lowercase().contains(q) || profile.groupName.lowercase().contains(q)
+            }
+        }
+        val items = JSONArray()
+        for (profile in matched.take(limit)) {
+            items.put(JSONObject()
+                .put("profileId", profile.id)
+                .put("name", profile.displayName)
+                .put("group", profile.groupName)
+                .put("pinned", profile.pinned)
+                .put("current", profile.id == vm.currentProfileId.value)
+                .put("inScope", McpSettings.profileInScope(profile.id))
+                .put("locked", vm.mcpProfileLocked(profile.id)))
+        }
+        return jsonResult(JSONObject()
+            .put("query", query).put("count", matched.size).put("profiles", items))
     }
 
 }
