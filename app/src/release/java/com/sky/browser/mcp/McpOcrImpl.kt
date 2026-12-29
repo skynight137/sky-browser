@@ -44,22 +44,11 @@ object McpOcrImpl {
         try {
             val client = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
             ModuleInstall.getClient(context).areModulesAvailable(client)
-                .addOnSuccessListener { response ->
-                    client.close()
-                    onResult(
-                        if (response.areModulesAvailable()) {
-                            McpOcr.ModelStatus(
-                                McpOcr.ModelState.AVAILABLE,
-                                "Model available (ML Kit Latin, on-device)."
-                            )
-                        } else {
-                            McpOcr.ModelStatus(
-                                McpOcr.ModelState.NOT_DOWNLOADED,
-                                "Model not downloaded yet. Tap Download OCR model " +
-                                    "(Play services, one-time, needs internet)."
-                            )
-                        }
-                    )
+                .addOnSuccessListener {
+                    onProgress("Download requested from Play services…")
+                    modelStatus(context) { st ->
+                        if (st.state == McpOcr.ModelState.AVAILABLE) finish(st)
+                    }
                 }
                 .addOnFailureListener { e ->
                     client.close()
@@ -93,6 +82,13 @@ object McpOcrImpl {
     ) {
         try {
             val client = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+            var finished = false
+            fun finish(status: McpOcr.ModelStatus) {
+                if (finished) return
+                finished = true
+                runCatching { client.close() }
+                onResult(status)
+            }
             val listener = object : InstallStatusListener {
                 override fun onInstallStatusUpdated(update: ModuleInstallStatusUpdate) {
                     val progress = update.progressInfo
@@ -150,13 +146,6 @@ object McpOcrImpl {
                 .setListener(listener)
                 .build()
             onProgress("Requesting model from Play services…")
-            var finished = false
-            fun finish(status: McpOcr.ModelStatus) {
-                if (finished) return
-                finished = true
-                runCatching { client.close() }
-                onResult(status)
-            }
             // Watchdog: Play services sometimes never calls back (Xi:
             // Download button looked dead). After 25s re-check status and
             // always surface a visible result.
