@@ -7230,8 +7230,8 @@ object McpTools {
                     .put("available", false)
                     .put("engine", McpOcr.engineName())
                     .put("text", "")
-                    .put("note", "OCR unavailable here: F-Droid build has no ML Kit, " +
-                        "or Play services/model is missing on this device."))
+                    .put("steps", McpOcr.unavailableSteps())
+                    .put("note", McpOcr.unavailableSteps()))
             val cap = args.optInt("maxChars", 50_000).coerceIn(1, 200_000)
             return jsonResult(JSONObject()
                 .put("available", true)

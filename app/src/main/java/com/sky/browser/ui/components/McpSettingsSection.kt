@@ -46,6 +46,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.sky.browser.data.model.BrowserProfile
+import com.sky.browser.mcp.McpOcr
 import com.sky.browser.mcp.McpRegistry
 import com.sky.browser.mcp.McpService
 import com.sky.browser.mcp.McpSettings
@@ -140,6 +141,7 @@ fun LazyListScope.mcpSettingsItems(holder: McpSettingsHolder, enabled: Boolean) 
         item(key = "mcp_token") { McpTokenCard(holder) }
         item(key = "mcp_optins") { McpOptInsCard(holder) }
         item(key = "mcp_scope") { McpScopeCard(holder) }
+        item(key = "mcp_ocr") { McpOcrCard() }
         item(key = "mcp_log") { McpLogCard() }
     }
 }
@@ -231,6 +233,66 @@ private fun McpIntroCard(holder: McpSettingsHolder) {
         }
         portError?.let {
             Text(it, fontSize = 11.5.sp, color = MaterialTheme.colorScheme.error)
+        }
+    }
+}
+
+
+@Composable
+private fun McpOcrCard() {
+    val context = LocalContext.current
+    var status by remember {
+        mutableStateOf<McpOcr.ModelStatus?>(null)
+    }
+    var progress by remember { mutableStateOf<String?>(null) }
+    var downloading by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        McpOcr.modelStatus(context) { status = it }
+    }
+    McpCard("OCR MODEL") {
+        Text(
+            "ocr_screenshot reads text from captures on-device (ML Kit Latin). " +
+                "The model is delivered by Play services, downloaded once; " +
+                "without it the tool reports unavailable.",
+            fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Spacer(Modifier.height(8.dp))
+        Text(
+            when {
+                downloading -> progress ?: "Downloading model…"
+                status == null -> "Checking OCR model…"
+                else -> status!!.detail
+            },
+            fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+            color = when {
+                downloading -> MaterialTheme.colorScheme.primary
+                status?.state == McpOcr.ModelState.AVAILABLE ->
+                    MaterialTheme.colorScheme.primary
+                status?.state == McpOcr.ModelState.ERROR ->
+                    MaterialTheme.colorScheme.error
+                else -> MaterialTheme.colorScheme.onSurface
+            }
+        )
+        if (status?.state != McpOcr.ModelState.AVAILABLE &&
+            status?.state != McpOcr.ModelState.UNAVAILABLE_BUILD
+        ) {
+            Spacer(Modifier.height(8.dp))
+            Button(
+                enabled = !downloading,
+                onClick = {
+                    downloading = true
+                    progress = "Requesting model from Play services…"
+                    McpOcr.downloadModel(
+                        context,
+                        onProgress = { progress = it },
+                        onResult = { result ->
+                            downloading = false
+                            progress = null
+                            status = result
+                        }
+                    )
+                }
+            ) { Text(if (downloading) "Downloading…" else "Download OCR model") }
         }
     }
 }

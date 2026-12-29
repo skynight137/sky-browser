@@ -271,7 +271,9 @@ closing current normal tabs first; scroll/form state is not saved.
 the changed-area bounds at that scale, height mismatches compare the
 overlap and report both heights. `ocr_screenshot` is on-device ML Kit
 unbundled Latin recognition in the release build (model delivered by
-Play services, downloaded once; the bundled variant added +43MB APK
+Play services, downloaded once from Settings > MCP server > OCR MODEL
+status card with Download button + progress/error; `ocr_screenshot`
+unavailable replies carry those exact steps; the bundled variant added +43MB APK
 and was rejected); the F-Droid build ships a
 stub and reports `available:false` honestly (ML Kit is proprietary).
 Background capture limits match `screenshot` (Experimental).
