@@ -566,9 +566,7 @@ class McpUnitTest {
     }
 
     @Test
-    fun maskedTokenAndPortValidation() {
-        assertEquals("abcd...wxyz", McpSettings.maskedToken("abcdefghijklmnopqrstwxyz"))
-        assertEquals("••••••••", McpSettings.maskedToken("short"))
+    fun portValidation() {
         assertEquals(8931, McpSettings.validPort("8931"))
         assertEquals(1024, McpSettings.validPort(1024))
         assertEquals(65535, McpSettings.validPort(65535))

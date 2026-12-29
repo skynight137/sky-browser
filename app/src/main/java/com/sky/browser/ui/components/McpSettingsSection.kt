@@ -243,10 +243,11 @@ private fun McpTokenCard(holder: McpSettingsHolder) {
         Text(holder.endpoint, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
         Spacer(Modifier.height(6.dp))
         Text("Pairing token", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-        // Masked on screen (abcd...wxyz); full token only via Copy/QR.
+        // Xi: the key is never shown in Settings, not even masked.
+        // Copy / QR pairing are the only ways it leaves the app.
         Text(
-            if (holder.token == null) "…" else McpSettings.maskedToken(currentToken),
-            fontSize = 11.sp, fontFamily = FontFamily.Monospace
+            "Hidden — use Copy token or QR pairing.",
+            fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         Spacer(Modifier.height(6.dp))
         Row {

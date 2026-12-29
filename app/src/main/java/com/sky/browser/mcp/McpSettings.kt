@@ -131,13 +131,6 @@ object McpSettings {
 
     fun port(): Int = _state.value.port
 
-    /**
-     * Masked token for display: first 4 + last 4 only (abcd...wxyz).
-     * The full token leaves Settings only via Copy / QR pairing.
-     */
-    fun maskedToken(token: String): String =
-        if (token.length <= 8) "••••••••"
-        else token.take(4) + "..." + token.takeLast(4)
 
     fun profileInScope(profileId: String): Boolean {
         if (profileId == "private_session") return _state.value.allowPrivateTabs
