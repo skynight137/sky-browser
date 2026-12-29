@@ -501,8 +501,9 @@ object McpTools {
                     .put("name", prop("string", "Script name (toggle/delete alternative to id)."))
                     .put("enabled", prop("boolean", "Desired state for toggle; omit to flip."))
                     .put("confirm", prop("boolean", "Must be true for delete."))))
-            .put(tool("element_picker", "Visual element picker: action=start arms tap-to-pick on the tab (user taps, element highlighted, click swallowed), status returns the picked selector/bounds/tag/text, cancel disarms, pick with x/y resolves elementFromPoint immediately. Requires the evaluate_js opt-in.",
-                JSONObject().put("action", prop("string", "'start', 'status' (default), 'cancel', or 'pick'."))
+            .put(tool("element_picker", "Visual element picker: action=start arms tap-to-pick on the tab (user taps, element highlighted, click swallowed), status returns the picked selector/bounds/tag/text/href, cancel disarms, pick with x/y resolves elementFromPoint immediately. multi=true keeps picking: highlights stay, in-page Done/Cancel bar + summary, tap again toggles off, status returns elements[]; action=done finishes multi. Requires the evaluate_js opt-in.",
+                JSONObject().put("action", prop("string", "'start', 'status' (default), 'done', 'cancel', or 'pick'."))
+                    .put("multi", prop("boolean", "Start: multi-pick mode, default false (single)."))
                     .put("x", prop("integer", "Viewport x for pick."))
                     .put("y", prop("integer", "Viewport y for pick."))
                     .put("tabId", tabId)))
@@ -6974,52 +6975,150 @@ object McpTools {
                 jsonResult(info.put("tabId", tabId))
             }
             "start" -> {
+                val multi = args.optBoolean("multi", false)
                 val info = jsJson(tabId, """
                     (function(){$pickerDescribeJs
                     if(window.__skyPicker&&window.__skyPicker.cleanup)
                       window.__skyPicker.cleanup();
-                    var state={picked:null,cleanup:null};
+                    var multi=${if (multi) "true" else "false"};
+                    var state={picked:null,pickedList:[],multi:multi,done:false,
+                      cleanup:null};
                     var box=document.createElement('div');
-                    box.style.cssText='position:fixed;z-index:2147483647;'+
+                    box.style.cssText='position:fixed;z-index:2147483646;'+
                       'pointer-events:none;border:2px solid #7c5cff;'+
                       'background:rgba(124,92,255,0.15);display:none';
-                    (document.body||document.documentElement).appendChild(box);
-                    function onMove(e){
-                      var el=document.elementFromPoint(e.clientX,e.clientY);
-                      if(!el||el===box)return;
+                    var root=document.body||document.documentElement;
+                    root.appendChild(box);
+                    var marks=[];
+                    var bar=null,label=null,summary=null;
+                    function place(el,b){
                       var r=el.getBoundingClientRect();
-                      box.style.display='block';
-                      box.style.left=r.x+'px';box.style.top=r.y+'px';
-                      box.style.width=r.width+'px';box.style.height=r.height+'px';
+                      b.style.left=r.x+'px';b.style.top=r.y+'px';
+                      b.style.width=r.width+'px';b.style.height=r.height+'px';
+                    }
+                    function refresh(){
+                      marks.forEach(function(m){place(m.el,m.box);});
+                      if(label)label.textContent='Element picker: '+
+                        state.pickedList.length+' selected';
+                      if(summary)summary.textContent=state.pickedList.map(
+                        function(d,i){return (i+1)+'. '+d.selector;}).join('  ');
+                    }
+                    function finish(){
+                      state.done=true;
+                      state.picked=state.pickedList.length?
+                        state.pickedList[state.pickedList.length-1]:null;
+                      cleanup(true);
+                    }
+                    if(multi){
+                      bar=document.createElement('div');
+                      bar.style.cssText='position:fixed;left:12px;right:12px;'+
+                        'bottom:12px;z-index:2147483647;background:#1b1533;'+
+                        'color:#fff;border:2px solid #7c5cff;border-radius:12px;'+
+                        'padding:10px 12px;font:14px sans-serif';
+                      label=document.createElement('div');
+                      summary=document.createElement('div');
+                      summary.style.cssText='font-size:11px;opacity:.85;'+
+                        'margin:4px 0 8px;word-break:break-all';
+                      var doneBtn=document.createElement('button');
+                      doneBtn.textContent='Done';
+                      doneBtn.style.cssText='margin-right:8px;padding:8px 18px;'+
+                        'border:0;border-radius:8px;background:#7c5cff;color:#fff';
+                      doneBtn.addEventListener('click',function(e){
+                        e.preventDefault();e.stopPropagation();finish();},true);
+                      var cancelBtn=document.createElement('button');
+                      cancelBtn.textContent='Cancel';
+                      cancelBtn.style.cssText='padding:8px 18px;border:0;'+
+                        'border-radius:8px;background:#444;color:#fff';
+                      cancelBtn.addEventListener('click',function(e){
+                        e.preventDefault();e.stopPropagation();
+                        state.pickedList=[];state.picked=null;state.done=true;
+                        state.cancelled=true;cleanup(true);},true);
+                      bar.appendChild(label);bar.appendChild(summary);
+                      bar.appendChild(doneBtn);bar.appendChild(cancelBtn);
+                      root.appendChild(bar);
+                    }
+                    function onMove(e){
+                      if(bar&&bar.contains(e.target)){box.style.display='none';return;}
+                      var el=document.elementFromPoint(e.clientX,e.clientY);
+                      if(!el||el===box||(bar&&bar.contains(el)))return;
+                      box.style.display='block';place(el,box);
                     }
                     function onClick(e){
+                      if(bar&&bar.contains(e.target))return;
                       e.preventDefault();e.stopPropagation();
                       var el=document.elementFromPoint(e.clientX,e.clientY);
-                      state.picked=__skyDescribe(el);
-                      cleanup();
+                      var d=__skyDescribe(el);
+                      if(!d)return;
+                      if(!multi){state.picked=d;state.pickedList=[d];
+                        state.done=true;cleanup(true);return;}
+                      var idx=-1;
+                      state.pickedList.forEach(function(p,i){
+                        if(p.selector===d.selector)idx=i;});
+                      if(idx>=0){
+                        state.pickedList.splice(idx,1);
+                        var m=marks.splice(idx,1)[0];
+                        if(m&&m.box.parentNode)m.box.parentNode.removeChild(m.box);
+                      }else{
+                        state.pickedList.push(d);
+                        var b=document.createElement('div');
+                        b.style.cssText='position:fixed;z-index:2147483646;'+
+                          'pointer-events:none;border:3px solid #00c853;'+
+                          'background:rgba(0,200,83,0.18)';
+                        root.appendChild(b);marks.push({el:el,box:b});
+                      }
+                      refresh();
                     }
-                    function cleanup(){
+                    function onScroll(){refresh();}
+                    function cleanup(keepResult){
                       document.removeEventListener('click',onClick,true);
                       document.removeEventListener('pointermove',onMove,true);
+                      window.removeEventListener('scroll',onScroll,true);
                       if(box.parentNode)box.parentNode.removeChild(box);
+                      marks.forEach(function(m){
+                        if(m.box.parentNode)m.box.parentNode.removeChild(m.box);});
+                      marks=[];
+                      if(bar&&bar.parentNode)bar.parentNode.removeChild(bar);
+                      if(!keepResult)window.__skyPicker=null;
                     }
-                    state.cleanup=cleanup;
+                    state.cleanup=cleanup;state.finish=finish;
                     document.addEventListener('click',onClick,true);
                     document.addEventListener('pointermove',onMove,true);
-                    window.__skyPicker=state;
-                    return {picking:true};})()
+                    window.addEventListener('scroll',onScroll,true);
+                    window.__skyPicker=state;refresh();
+                    return {picking:true,multi:multi,count:0};})()
                 """.trimIndent())
                 jsonResult(info.put("tabId", tabId).put("note",
-                    "Tap an element in Sky; poll action=status for the result. " +
-                        "The tap click is swallowed, page is not navigated."))
+                    if (multi) "Tap elements in Sky (tap again toggles off), " +
+                        "then Done on the in-page bar; poll action=status " +
+                        "for elements[]. Clicks are swallowed."
+                    else "Tap an element in Sky; poll action=status for " +
+                        "the result. The tap click is swallowed, page is " +
+                        "not navigated."))
+            }
+            "done" -> {
+                val info = jsJson(tabId, """
+                    (function(){var s=window.__skyPicker;
+                    if(!s)return {picking:false,picked:null,count:0,elements:[]};
+                    if(s.finish)s.finish();
+                    return {picking:false,multi:!!s.multi,done:true,
+                      count:(s.pickedList||[]).length,
+                      elements:s.pickedList||[],
+                      picked:(s.pickedList||[]).length>0};})()
+                """.trimIndent())
+                jsonResult(info.put("tabId", tabId))
             }
             "status" -> {
                 val info = jsJson(tabId, """
                     (function(){var s=window.__skyPicker;
-                    if(!s)return {picking:false,picked:null};
-                    if(s.picked)return Object.assign({picking:false},s.picked,
-                      {picked:true});
-                    return {picking:true,picked:null};})()
+                    if(!s)return {picking:false,picked:null,count:0,elements:[]};
+                    var list=s.pickedList||(s.picked?[s.picked]:[]);
+                    if(s.multi)return {picking:!s.done,multi:true,
+                      done:!!s.done,cancelled:!!s.cancelled,
+                      picked:list.length>0,count:list.length,elements:list};
+                    if(s.picked)return Object.assign({picking:false,multi:false,
+                      done:true,count:1,elements:list},s.picked,{picked:true});
+                    return {picking:true,multi:false,picked:null,count:0,
+                      elements:[]};})()
                 """.trimIndent())
                 jsonResult(info.put("tabId", tabId))
             }
@@ -7033,7 +7132,7 @@ object McpTools {
                     .put("picking", false).put("cancelled", true))
             }
             else -> throw McpToolException(
-                "action must be start|status|cancel|pick")
+                "action must be start|status|done|cancel|pick")
         }
     }
 
