@@ -1,6 +1,11 @@
 package com.sky.browser.mcp
 
+import android.content.Context
 import android.graphics.Bitmap
+import com.google.android.gms.common.moduleinstall.InstallStatusListener
+import com.google.android.gms.common.moduleinstall.ModuleInstall
+import com.google.android.gms.common.moduleinstall.ModuleInstallRequest
+import com.google.android.gms.common.moduleinstall.ModuleInstallStatusUpdate
 import com.google.android.gms.tasks.Tasks
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
@@ -26,11 +31,139 @@ object McpOcrImpl {
             val result = Tasks.await(recognizer!!.process(image), 30, TimeUnit.SECONDS)
             result.text
         } catch (t: Throwable) {
-            // No Play services / model not downloaded yet (e.g. redroid
-            // emulator): report unavailable honestly, never crash.
             null
         } finally {
             recognizer?.close()
+        }
+    }
+
+    fun modelStatus(
+        context: Context,
+        onResult: (McpOcr.ModelStatus) -> Unit
+    ) {
+        try {
+            val client = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+            ModuleInstall.getInstance(context).areModulesAvailable(client)
+                .addOnSuccessListener { response ->
+                    client.close()
+                    onResult(
+                        if (response.areModulesAvailable()) {
+                            McpOcr.ModelStatus(
+                                McpOcr.ModelState.AVAILABLE,
+                                "Model available (ML Kit Latin, on-device)."
+                            )
+                        } else {
+                            McpOcr.ModelStatus(
+                                McpOcr.ModelState.NOT_DOWNLOADED,
+                                "Model not downloaded yet. Tap Download OCR model " +
+                                    "(Play services, one-time, needs internet)."
+                            )
+                        }
+                    )
+                }
+                .addOnFailureListener { e ->
+                    client.close()
+                    onResult(
+                        McpOcr.ModelStatus(
+                            McpOcr.ModelState.ERROR,
+                            "Could not check OCR model: ${e.message}. " +
+                                "Play services may be missing or disabled on this device."
+                        )
+                    )
+                }
+        } catch (t: Throwable) {
+            onResult(
+                McpOcr.ModelStatus(
+                    McpOcr.ModelState.ERROR,
+                    "OCR unavailable: ${t.message}. Play services may be missing."
+                )
+            )
+        }
+    }
+
+    fun downloadModel(
+        context: Context,
+        onProgress: (String) -> Unit,
+        onResult: (McpOcr.ModelStatus) -> Unit
+    ) {
+        try {
+            val client = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+            val listener = object : InstallStatusListener {
+                override fun onInstallStatusUpdated(update: ModuleInstallStatusUpdate) {
+                    val progress = update.progressInfo
+                    when (update.installState) {
+                        ModuleInstallStatusUpdate.InstallState.STATE_PENDING ->
+                            onProgress("Download pending…")
+                        ModuleInstallStatusUpdate.InstallState.STATE_DOWNLOADING -> {
+                            val done = progress?.bytesDownloaded ?: 0
+                            val total = progress?.totalBytesToDownload ?: 0
+                            onProgress(
+                                if (total > 0) {
+                                    "Downloading model… ${done * 100 / total}% " +
+                                        "($done/$total bytes)"
+                                } else {
+                                    "Downloading model…"
+                                }
+                            )
+                        }
+                        ModuleInstallStatusUpdate.InstallState.STATE_DOWNLOAD_PAUSED ->
+                            onProgress("Download paused (network?). It resumes automatically.")
+                        ModuleInstallStatusUpdate.InstallState.STATE_INSTALLING ->
+                            onProgress("Installing model…")
+                        ModuleInstallStatusUpdate.InstallState.STATE_COMPLETED -> {
+                            client.close()
+                            onResult(
+                                McpOcr.ModelStatus(
+                                    McpOcr.ModelState.AVAILABLE,
+                                    "Model available (ML Kit Latin, on-device)."
+                                )
+                            )
+                        }
+                        ModuleInstallStatusUpdate.InstallState.STATE_FAILED -> {
+                            client.close()
+                            onResult(
+                                McpOcr.ModelStatus(
+                                    McpOcr.ModelState.ERROR,
+                                    "Model download failed (error ${update.errorCode}). " +
+                                        "Check internet + Play services, then retry."
+                                )
+                            )
+                        }
+                        ModuleInstallStatusUpdate.InstallState.STATE_CANCELED -> {
+                            client.close()
+                            onResult(
+                                McpOcr.ModelStatus(
+                                    McpOcr.ModelState.NOT_DOWNLOADED,
+                                    "Model download canceled. Tap Download to retry."
+                                )
+                            )
+                        }
+                    }
+                }
+            }
+            val request = ModuleInstallRequest.newBuilder()
+                .addApi(client)
+                .setListener(listener)
+                .build()
+            onProgress("Requesting model from Play services…")
+            ModuleInstall.getInstance(context).installModules(request)
+                .addOnFailureListener { e ->
+                    client.close()
+                    onResult(
+                        McpOcr.ModelStatus(
+                            McpOcr.ModelState.ERROR,
+                            "Model download failed: ${e.message}. " +
+                                "Check internet + Play services, then retry."
+                        )
+                    )
+                }
+        } catch (t: Throwable) {
+            onResult(
+                McpOcr.ModelStatus(
+                    McpOcr.ModelState.ERROR,
+                    "OCR unavailable: ${t.message}. Play services may be missing."
+                )
+            )
         }
     }
 }

@@ -176,4 +176,28 @@ object McpOcr {
     /** Recognized text, or null when OCR is unavailable in this build. */
     fun recognize(bitmap: Bitmap): String? = McpOcrImpl.recognize(bitmap)
     fun engineName(): String = McpOcrImpl.engineName()
+
+    enum class ModelState { AVAILABLE, NOT_DOWNLOADED, UNAVAILABLE_BUILD, ERROR }
+
+    data class ModelStatus(val state: ModelState, val detail: String)
+
+    /** Exact user steps when OCR cannot run yet (Xi: no silent unavailable). */
+    fun unavailableSteps(): String =
+        "OCR model is not ready. Fix: open Sky Settings > MCP server > " +
+            "OCR MODEL, tap 'Download OCR model' (needs Play services + " +
+            "internet, one-time), wait until status shows 'Model available', " +
+            "then retry ocr_screenshot. In the F-Droid build OCR is not " +
+            "included at all; use the regular Sky build."
+
+    fun modelStatus(
+        context: android.content.Context,
+        onResult: (ModelStatus) -> Unit
+    ) = McpOcrImpl.modelStatus(context, onResult)
+
+    /** Downloads the model; onProgress receives human status lines. */
+    fun downloadModel(
+        context: android.content.Context,
+        onProgress: (String) -> Unit,
+        onResult: (ModelStatus) -> Unit
+    ) = McpOcrImpl.downloadModel(context, onProgress, onResult)
 }
