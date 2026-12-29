@@ -13,10 +13,10 @@ report as the `lint-report` artifact on every run.
 | 5 | IconDuplicates | `ic_launcher` == `ic_launcher_round` per density (logo 3). Intentional until a distinct round variant is drawn. |
 | 2 | WebViewApiAvailability | `WebView.getCurrentWebViewPackage` (Diagnostics, SettingsDialog) already API-26-guarded; switch to `WebViewCompat` when those files are next touched. |
 | 2+2 | SetWorldReadable/Writable | **Fixed in this lane:** WebView cache dirs in BrowserApplication were world-readable/writable; now owner-only (`setReadable/Writable/Executable(true, true)`). |
-| 2 | WebViewClientOnReceivedSslError | Same call site counted twice (WebViewContainer onReceivedSslError). Needs product decision: currently permits proceeding past SSL errors in some path — review UX (warn-and-ask vs cancel) before changing. **Highest-priority open item.** |
+| 2 | WebViewClientOnReceivedSslError | Same call site counted twice (WebViewContainer onReceivedSslError). **Decided 2026-12-29:** warn-and-ask dialog only for main-frame navigation; subresource/tracker SSL errors cancelled silently (logged), never proceeded, no popup. |
 | 1 | OldTargetApi | targetSdk 36 vs lint's latest; bump with next SDK testing round. |
 | 1 | RedundantLabel | **Fixed in this lane:** duplicate activity label removed from manifest. |
 | 1 | ClickableViewAccessibility | `PersistentWebView.onTouchEvent` without `performClick`. Accessibility polish; add performClick override carefully (touch handling is load-bearing). |
 
-Priority order: SSL-error handling review > RequiresFeature guard audit >
+Priority order: RequiresFeature guard audit >
 unused resources/obsolete SDK checks > UseKtx sweep.
