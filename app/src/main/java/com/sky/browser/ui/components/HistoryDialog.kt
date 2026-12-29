@@ -1,7 +1,8 @@
 package com.sky.browser.ui.components
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -26,7 +27,7 @@ import kotlinx.coroutines.flow.Flow
 import java.text.SimpleDateFormat
 import java.util.*
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun HistoryScreen(
     history: List<HistoryItem>,
@@ -40,6 +41,11 @@ fun HistoryScreen(
 ) {
     var searchQuery by remember { mutableStateOf("") }
     var showClearConfirmation by remember { mutableStateOf(false) }
+    var selectedIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    var showRangeDialog by remember { mutableStateOf(false) }
+    fun toggleSelected(id: Long) {
+        selectedIds = if (id in selectedIds) selectedIds - id else selectedIds + id
+    }
 
     // DAO-backed search over the whole profile history, not just the
     // loaded window. Falls back to filtering the loaded list.
@@ -187,6 +193,33 @@ fun HistoryScreen(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.fillMaxSize()
             ) {
+                item {
+                    BulkSelectionBar(
+                        selectedCount = selectedIds.size,
+                        onSelectAll = { selectedIds = filteredHistory.map { it.id }.toSet() },
+                        onClear = { selectedIds = emptySet() },
+                        actions = listOf(
+                            "Delete" to {
+                                selectedIds.forEach { onDeleteHistoryItem(it) }
+                                selectedIds = emptySet()
+                            },
+                            "Same domain" to {
+                                val domains = filteredHistory
+                                    .filter { it.id in selectedIds }
+                                    .mapNotNull {
+                                        runCatching { java.net.URI(it.url).host }
+                                            .getOrNull()?.removePrefix("www.")
+                                    }.toSet()
+                                history.filter {
+                                    runCatching { java.net.URI(it.url).host }
+                                        .getOrNull()?.removePrefix("www.") in domains
+                                }.forEach { onDeleteHistoryItem(it.id) }
+                                selectedIds = emptySet()
+                            },
+                            "Range…" to { showRangeDialog = true }
+                        )
+                    )
+                }
                 items(filteredHistory, key = { it.id }) { item ->
                     Surface(
                         shape = RoundedCornerShape(14.dp),
@@ -198,7 +231,13 @@ fun HistoryScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(14.dp))
-                            .clickable { onNavigate(item.url) }
+                            .combinedClickable(
+                                onClick = {
+                                    if (selectedIds.isNotEmpty()) toggleSelected(item.id)
+                                    else onNavigate(item.url)
+                                },
+                                onLongClick = { toggleSelected(item.id) }
+                            )
                             .testTag("history_item_${item.id}")
                     ) {
                         Row(
@@ -207,6 +246,10 @@ fun HistoryScreen(
                                 .padding(horizontal = 14.dp, vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
+                            if (selectedIds.isNotEmpty()) {
+                                BulkSelectionMark(selected = item.id in selectedIds)
+                                Spacer(modifier = Modifier.width(8.dp))
+                            }
                             Box(
                                 modifier = Modifier
                                     .size(38.dp)
@@ -268,6 +311,35 @@ fun HistoryScreen(
                 }
             }
         }
+    }
+
+    if (showRangeDialog) {
+        AlertDialog(
+            onDismissRequest = { showRangeDialog = false },
+            title = { Text("Delete history range", fontWeight = FontWeight.Bold) },
+            text = {
+                Column {
+                    listOf(
+                        "Last hour" to 3_600_000L,
+                        "Last 24 hours" to 86_400_000L,
+                        "Last 7 days" to 604_800_000L,
+                        "Last 30 days" to 2_592_000_000L
+                    ).forEach { (label, spanMs) ->
+                        TextButton(onClick = {
+                            val cutoff = System.currentTimeMillis() - spanMs
+                            history.filter { it.visitedAt >= cutoff }
+                                .forEach { onDeleteHistoryItem(it.id) }
+                            selectedIds = emptySet()
+                            showRangeDialog = false
+                        }) { Text(label) }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { showRangeDialog = false }) { Text("Cancel") }
+            }
+        )
     }
 
     if (showClearConfirmation) {

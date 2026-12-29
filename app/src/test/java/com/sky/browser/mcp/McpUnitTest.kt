@@ -52,11 +52,11 @@ class McpUnitTest {
                 "selection", "http_request", "ssl_info",
                 "create_profile", "delete_profile", "rename_profile",
                 "clone_profile", "userscript_manage", "element_picker",
-                "named_session", "screenshot_diff", "ocr_screenshot"
+                "named_session", "screenshot_diff", "ocr_screenshot", "bulk_action"
             ),
             names
         )
-        assertEquals(119, names.size)
+        assertEquals(120, names.size)
     }
 
     @Test

@@ -45,7 +45,7 @@ and token.
 
 ## Tools
 
-119 tools: `list_tabs`, `open_tab`, `close_tab`, `navigate`, `reload`, `back`,
+120 tools: `list_tabs`, `open_tab`, `close_tab`, `navigate`, `reload`, `back`,
 `forward`, `get_page_text`, `get_html`, `screenshot` (PNG, downscaled,
 size-capped), `evaluate_js`, `list_profiles`, `switch_profile`,
 `get_cookies`, `set_cookies`, `activate_tab`, `click`, `type_text`, `scroll`,
@@ -71,7 +71,7 @@ size-capped), `evaluate_js`, `list_profiles`, `switch_profile`,
 `form_fill`, `swipe`, `zoom`, `media_control`, `download_manage`,
 `tab_duplicate`, `selection`, `http_request`, `ssl_info`, `create_profile`,
 `delete_profile`, `rename_profile`, `clone_profile`, `userscript_manage`, `element_picker`,
-`named_session`, `screenshot_diff`, `ocr_screenshot`.
+`named_session`, `screenshot_diff`, `ocr_screenshot`, `bulk_action`.
 
 Interaction/config tools (`click`, `type_text`, `upload_file`, `press_key`,
 `hover`, `drag`, `select_option`, `set_checked`, `set_attribute`,
@@ -336,3 +336,25 @@ blank-white screenshots of static pages. Costs battery; heavy/WebGL/
 video pages may render blank; dataSync ~6h/day cap, Doze, and
 force-stop limits apply. Separate from device Picture-in-Picture /
 split-screen.
+
+
+### bulk_action
+
+Array-parameter bulk operations scoped to the current profile
+(target profiles must also be in MCP scope and unlocked):
+`close_tabs` (`tabIds`), `close_other_tabs` (`keepTabId`, default
+active), `move_tabs_to_profile` (`tabIds` + `targetProfileId`; URLs
+reopen in the target, scroll/form state is not copied),
+`delete_bookmarks` / `move_bookmarks` (`ids`, `folderName`),
+`delete_history` (`ids` and/or `domains` and/or `fromMs`/`toMs`
+range), `delete_downloads` / `retry_downloads` (`ids`; retry
+re-queues through the download manager), `block_domains` /
+`unblock_domains` (`domains`), `userscripts_enable` /
+`userscripts_disable` / `userscripts_delete` (`ids`),
+`export_profiles` (`profileIds`, default current; one JSON file per
+profile in Downloads, cookies never included), `clear_site_data`
+(`domains`; cookies + site storage). Destructive actions require
+`confirm=true`. The same bulk operations exist in the app UI via
+long-press selection mode with an action bar (tabs, bookmarks,
+history, downloads, blocked domains, user scripts, profiles,
+site data).

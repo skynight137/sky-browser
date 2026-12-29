@@ -2,7 +2,9 @@ package com.sky.browser.ui.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -58,7 +60,8 @@ fun TabsManagerScreen(
     profiles: List<BrowserProfile> = emptyList(),
     onSelectProfile: ((String) -> Unit)? = null,
     canReopenClosedTab: Boolean = false,
-    onReopenClosedTab: (() -> Unit)? = null
+    onReopenClosedTab: (() -> Unit)? = null,
+    onMoveTabsToProfile: ((List<BrowserTab>, String) -> Unit)? = null
 ) {
     // Chromium shows an equalizer badge on the tab that is producing sound; the same
     // indicator is rendered on the tab card so the audible tab can be told apart at a glance.
@@ -79,6 +82,11 @@ fun TabsManagerScreen(
     var showCloseAllDialog by remember { mutableStateOf(false) }
     var isSearchVisible by remember { mutableStateOf(false) }
     var tabSearchQuery by remember { mutableStateOf("") }
+    var selectedTabIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var showMoveDialog by remember { mutableStateOf(false) }
+    fun toggleTabSelected(id: String) {
+        selectedTabIds = if (id in selectedTabIds) selectedTabIds - id else selectedTabIds + id
+    }
 
     val displayedTabs = remember(tabs, tabSearchQuery) {
         val q = tabSearchQuery.trim()
@@ -332,6 +340,26 @@ fun TabsManagerScreen(
                     )
                 }
 
+                BulkSelectionBar(
+                    selectedCount = selectedTabIds.size,
+                    onSelectAll = { selectedTabIds = displayedTabs.map { it.id }.toSet() },
+                    onClear = { selectedTabIds = emptySet() },
+                    actions = listOfNotNull(
+                        "Close" to {
+                            selectedTabIds.forEach { onCloseTab(it) }
+                            selectedTabIds = emptySet()
+                        },
+                        "Close others" to {
+                            tabs.filter { it.id !in selectedTabIds }
+                                .forEach { onCloseTab(it.id) }
+                            selectedTabIds = emptySet()
+                        },
+                        onMoveTabsToProfile?.let {
+                            "Move to profile…" to { showMoveDialog = true }
+                        }
+                    )
+                )
+
                 // Horizontal Carousel of Tabs
                 if (displayedTabs.isEmpty()) {
                     Box(
@@ -387,7 +415,16 @@ fun TabsManagerScreen(
                                 isActive = isActive,
                                 profileColor = profileColor,
                                 isPlayingMedia = isMediaPlaying && tab.id == mediaTabId,
-                                onClick = { onSelectTab(tab.id) },
+                                selected = tab.id in selectedTabIds,
+                                selectionMode = selectedTabIds.isNotEmpty(),
+                                onLongClick = { toggleTabSelected(tab.id) },
+                                onClick = {
+                                    if (selectedTabIds.isNotEmpty()) {
+                                        toggleTabSelected(tab.id)
+                                    } else {
+                                        onSelectTab(tab.id)
+                                    }
+                                },
                                 onClose = { onCloseTab(tab.id) }
                             )
                         }
@@ -471,6 +508,32 @@ fun TabsManagerScreen(
         }
     }
 
+    if (showMoveDialog) {
+        AlertDialog(
+            onDismissRequest = { showMoveDialog = false },
+            title = { Text("Move ${selectedTabIds.size} tabs to profile") },
+            text = {
+                Column {
+                    profiles.filter { it.id != currentProfile?.id && !it.isPrivate }
+                        .forEach { profile ->
+                            TextButton(onClick = {
+                                onMoveTabsToProfile?.invoke(
+                                    tabs.filter { it.id in selectedTabIds },
+                                    profile.id
+                                )
+                                selectedTabIds = emptySet()
+                                showMoveDialog = false
+                            }) { Text(profile.displayName) }
+                        }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { showMoveDialog = false }) { Text("Cancel") }
+            }
+        )
+    }
+
     if (showCloseAllDialog) {
         AlertDialog(
             onDismissRequest = { showCloseAllDialog = false },
@@ -496,6 +559,7 @@ fun TabsManagerScreen(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun DownsideTabCard(
     tab: BrowserTab,
@@ -503,7 +567,10 @@ fun DownsideTabCard(
     profileColor: Color,
     onClick: () -> Unit,
     onClose: () -> Unit,
-    isPlayingMedia: Boolean = false
+    isPlayingMedia: Boolean = false,
+    selected: Boolean = false,
+    selectionMode: Boolean = false,
+    onLongClick: (() -> Unit)? = null
 ) {
     val isHome = tab.url.isBlank() || tab.url == "about:blank"
     val domain = if (isHome) "Home" else UrlUtils.extractDomain(tab.url)
@@ -570,7 +637,10 @@ fun DownsideTabCard(
                     modifier = Modifier
                         .weight(1f)
                         .clip(RoundedCornerShape(8.dp))
-                        .clickable(onClick = onClick)
+                        .combinedClickable(
+                            onClick = onClick,
+                            onLongClick = { onLongClick?.invoke() }
+                        )
                         .padding(vertical = 4.dp, horizontal = 2.dp)
                 ) {
                     // Site Icon Badge (persisted faviconUrl when known)
@@ -666,6 +736,9 @@ fun DownsideTabCard(
                     )
                 }
 
+                if (selectionMode) {
+                    BulkSelectionMark(selected = selected)
+                }
                 Spacer(modifier = Modifier.width(4.dp))
 
                 // Close tab button with dedicated touch target and clear hit boundary
@@ -709,6 +782,10 @@ fun DownsideTabCard(
                     .fillMaxWidth()
                     .weight(1f)
                     .clip(RoundedCornerShape(16.dp))
+                    .combinedClickable(
+                        onClick = onClick,
+                        onLongClick = { onLongClick?.invoke() }
+                    )
                     .pointerInput(tab.id) {
                         detectVerticalDragGestures(
                             onDragEnd = {
@@ -728,7 +805,6 @@ fun DownsideTabCard(
                             }
                         )
                     }
-                    .clickable(onClick = onClick)
             ) {
                 if (isHome) {
                     // Mini Home Page representation

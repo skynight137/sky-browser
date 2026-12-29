@@ -1,6 +1,8 @@
 package com.sky.browser.ui.components
 
 import android.widget.Toast
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -43,7 +45,7 @@ private const val NEW_SCRIPT_TEMPLATE = """// ==UserScript==
 })();
 """
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun UserScriptsScreen(
     onDismiss: () -> Unit,
@@ -61,6 +63,11 @@ fun UserScriptsScreen(
     var busy by remember { mutableStateOf(false) }
     var pendingInstall by remember { mutableStateOf<Pair<String, String>?>(null) }
     var pendingDelete by remember { mutableStateOf<UserScriptEntity?>(null) }
+    var selectedIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    var showBulkDelete by remember { mutableStateOf(false) }
+    fun toggleSelected(id: Long) {
+        selectedIds = if (id in selectedIds) selectedIds - id else selectedIds + id
+    }
 
     fun toast(message: String) =
         Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
@@ -201,6 +208,30 @@ fun UserScriptsScreen(
                     contentPadding = PaddingValues(16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
+                    item {
+                        BulkSelectionBar(
+                            selectedCount = selectedIds.size,
+                            onSelectAll = { selectedIds = scripts.map { it.id }.toSet() },
+                            onClear = { selectedIds = emptySet() },
+                            actions = listOf(
+                                "Enable" to {
+                                    scope.launch {
+                                        scripts.filter { it.id in selectedIds }
+                                            .forEach { UserScriptManager.setEnabled(it, true) }
+                                    }
+                                    selectedIds = emptySet()
+                                },
+                                "Disable" to {
+                                    scope.launch {
+                                        scripts.filter { it.id in selectedIds }
+                                            .forEach { UserScriptManager.setEnabled(it, false) }
+                                    }
+                                    selectedIds = emptySet()
+                                },
+                                "Delete" to { showBulkDelete = true }
+                            )
+                        )
+                    }
                     items(scripts, key = { it.id }) { script ->
                         val metadata = remember(script.code) {
                             UserScriptMetadataParser.parse(script.code, script.name)
@@ -209,6 +240,10 @@ fun UserScriptsScreen(
                             script = script,
                             metadata = metadata,
                             masterEnabled = masterEnabled,
+                            selected = script.id in selectedIds,
+                            selectionMode = selectedIds.isNotEmpty(),
+                            onLongClick = { toggleSelected(script.id) },
+                            onSelectToggle = { toggleSelected(script.id) },
                             onToggle = { enabled ->
                                 scope.launch { UserScriptManager.setEnabled(script, enabled) }
                             },
@@ -222,6 +257,27 @@ fun UserScriptsScreen(
                 }
             }
         }
+    }
+
+    if (showBulkDelete) {
+        AlertDialog(
+            onDismissRequest = { showBulkDelete = false },
+            title = { Text("Delete ${selectedIds.size} scripts?") },
+            text = { Text("Selected user scripts will be permanently deleted.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    scope.launch {
+                        scripts.filter { it.id in selectedIds }
+                            .forEach { UserScriptManager.delete(it) }
+                    }
+                    selectedIds = emptySet()
+                    showBulkDelete = false
+                }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showBulkDelete = false }) { Text("Cancel") }
+            }
+        )
     }
 
     if (showAddByUrl) {
@@ -342,6 +398,7 @@ fun UserScriptsScreen(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun UserScriptRow(
     script: UserScriptEntity,
@@ -349,7 +406,11 @@ private fun UserScriptRow(
     masterEnabled: Boolean,
     onToggle: (Boolean) -> Unit,
     onEdit: () -> Unit,
-    onDelete: () -> Unit
+    onDelete: () -> Unit,
+    selected: Boolean = false,
+    selectionMode: Boolean = false,
+    onLongClick: (() -> Unit)? = null,
+    onSelectToggle: (() -> Unit)? = null
 ) {
     val requestsCookies = metadata.grants.any {
         it.equals("GM_cookie", ignoreCase = true) || it.equals("GM.cookie", ignoreCase = true)
@@ -359,10 +420,19 @@ private fun UserScriptRow(
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
         ),
-        modifier = Modifier.fillMaxWidth()
+        modifier = Modifier
+            .fillMaxWidth()
+            .combinedClickable(
+                onClick = { if (selectionMode) onSelectToggle?.invoke() },
+                onLongClick = { onLongClick?.invoke() }
+            )
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
+                if (selectionMode) {
+                    BulkSelectionMark(selected = selected)
+                    Spacer(Modifier.width(8.dp))
+                }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = script.name,

@@ -9,7 +9,9 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
@@ -39,7 +41,7 @@ import kotlinx.coroutines.launch
 import androidx.compose.ui.layout.onSizeChanged
 import com.sky.browser.diagnostics.Diagnostics
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun SettingsScreen(
     searchEngine: SearchEngine,
@@ -75,6 +77,7 @@ fun SettingsScreen(
     confirmDownloadEnabled: Boolean = true,
     onToggleConfirmDownload: (Boolean) -> Unit = {},
     onOpenRepository: () -> Unit = {},
+    currentProfileId: String = "",
     onOpenClearData: () -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier
@@ -118,7 +121,7 @@ fun SettingsScreen(
         "privacy tracking consent strip link parameters utm fbclid gclid global privacy control gpc " +
             "do not track dnt cookie consent popups banners hide"
     )
-    val showPrivacy3 = matches("privacy https enforcement prefer only clear browsing data cache delete")
+    val showPrivacy3 = matches("privacy https enforcement prefer only clear browsing data cache delete blocked domains site data cookies bulk")
     val showUpdates = matches("updates check update source stable beta check now version download install notify")
     val showAbout = matches("about engine version webview source code github developer")
     val showKeepFg = matches("keep run foreground experimental background notification preview render")
@@ -1043,6 +1046,14 @@ fun SettingsScreen(
                             Spacer(modifier = Modifier.width(8.dp))
                             Text("Clear Browsing Data & Cache", fontWeight = FontWeight.Medium)
                         }
+
+                        if (currentProfileId.isNotBlank()) {
+                            HorizontalDivider(
+                                modifier = Modifier.padding(vertical = 12.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)
+                            )
+                            BulkDomainsSection(profileId = currentProfileId)
+                        }
                     }
                 }
             }
@@ -1536,4 +1547,188 @@ fun ClearBrowsingDataDialog(
             }
         }
     )
+}
+
+
+/**
+ * Bulk blocked-domain + site-data management for the current profile
+ * (Xi bulk batch): long-press selection with action bar, bulk add via
+ * comma/space separated domains, bulk clear cookies + site storage.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun BulkDomainsSection(profileId: String) {
+    val context = LocalContext.current
+    var blocked by remember(profileId) {
+        mutableStateOf(
+            com.sky.browser.privacy.BlockedDomains.list(profileId).sorted()
+        )
+    }
+    var selected by remember(profileId) { mutableStateOf<Set<String>>(emptySet()) }
+    var addInput by remember { mutableStateOf("") }
+    var clearInput by remember { mutableStateOf("") }
+    fun refresh() {
+        blocked = com.sky.browser.privacy.BlockedDomains.list(profileId).sorted()
+    }
+    fun parseDomains(raw: String): List<String> = raw
+        .split(',', ' ', '\n', ';')
+        .mapNotNull { com.sky.browser.privacy.BlockedDomains.normalize(it.trim()) }
+        .distinct()
+    fun clearSiteData(domains: List<String>) {
+        val manager = com.sky.browser.privacy.WebViewProfileManager
+            .cookieManagerFor(profileId)
+        val storage = android.webkit.WebStorage.getInstance()
+        var removed = 0
+        for (domain in domains) {
+            for (scheme in listOf("https", "http")) {
+                for (host in listOf(domain, "www.$domain")) {
+                    val url = "$scheme://$host/"
+                    val header = manager.getCookie(url) ?: continue
+                    for (cookie in com.sky.browser.userscripts.UserScriptCookies
+                        .parseCookieHeader(header)) {
+                        manager.setCookie(
+                            url, "${cookie.name}=; Max-Age=0; Path=/; Domain=$domain"
+                        )
+                        manager.setCookie(url, "${cookie.name}=; Max-Age=0; Path=/")
+                        removed++
+                    }
+                }
+            }
+            runCatching {
+                storage.deleteOrigin("https://$domain")
+                storage.deleteOrigin("http://$domain")
+                storage.deleteOrigin("https://www.$domain")
+                storage.deleteOrigin("http://www.$domain")
+            }
+        }
+        manager.flush()
+        android.widget.Toast.makeText(
+            context,
+            "Cleared site data for ${domains.size} domain(s), $removed cookie(s)",
+            android.widget.Toast.LENGTH_SHORT
+        ).show()
+    }
+
+    Text(
+        text = "Blocked domains (this profile)",
+        fontSize = 14.sp,
+        fontWeight = FontWeight.Medium,
+        color = MaterialTheme.colorScheme.onSurface
+    )
+    Text(
+        text = "Long-press to select several, then unblock or clear their site data.",
+        fontSize = 12.sp,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
+    Spacer(modifier = Modifier.height(8.dp))
+    BulkSelectionBar(
+        selectedCount = selected.size,
+        onSelectAll = { selected = blocked.toSet() },
+        onClear = { selected = emptySet() },
+        actions = listOf(
+            "Unblock" to {
+                selected.forEach {
+                    com.sky.browser.privacy.BlockedDomains
+                        .setBlocked(profileId, it, false)
+                }
+                selected = emptySet()
+                refresh()
+            },
+            "Clear site data" to {
+                clearSiteData(selected.toList())
+                selected = emptySet()
+            }
+        )
+    )
+    if (blocked.isEmpty()) {
+        Text(
+            text = "No blocked domains in this profile.",
+            fontSize = 12.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+    for (domain in blocked) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .combinedClickable(
+                    onClick = {
+                        if (selected.isNotEmpty()) {
+                            selected = if (domain in selected) {
+                                selected - domain
+                            } else {
+                                selected + domain
+                            }
+                        }
+                    },
+                    onLongClick = {
+                        selected = if (domain in selected) {
+                            selected - domain
+                        } else {
+                            selected + domain
+                        }
+                    }
+                )
+                .padding(vertical = 6.dp)
+        ) {
+            if (selected.isNotEmpty()) {
+                BulkSelectionMark(selected = domain in selected)
+                Spacer(modifier = Modifier.width(8.dp))
+            }
+            Text(text = domain, fontSize = 13.sp, modifier = Modifier.weight(1f))
+            IconButton(onClick = {
+                com.sky.browser.privacy.BlockedDomains
+                    .setBlocked(profileId, domain, false)
+                selected = selected - domain
+                refresh()
+            }) {
+                Icon(
+                    imageVector = Icons.Outlined.Close,
+                    contentDescription = "Unblock $domain",
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+        }
+    }
+    Spacer(modifier = Modifier.height(8.dp))
+    OutlinedTextField(
+        value = addInput,
+        onValueChange = { addInput = it },
+        label = { Text("Block domains (comma separated)") },
+        singleLine = false,
+        modifier = Modifier.fillMaxWidth()
+    )
+    Spacer(modifier = Modifier.height(6.dp))
+    OutlinedButton(
+        enabled = addInput.isNotBlank(),
+        onClick = {
+            parseDomains(addInput).forEach {
+                com.sky.browser.privacy.BlockedDomains
+                    .setBlocked(profileId, it, true)
+            }
+            addInput = ""
+            refresh()
+        },
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) { Text("Block domains") }
+    Spacer(modifier = Modifier.height(12.dp))
+    OutlinedTextField(
+        value = clearInput,
+        onValueChange = { clearInput = it },
+        label = { Text("Clear cookies/site data for domains (comma separated)") },
+        singleLine = false,
+        modifier = Modifier.fillMaxWidth()
+    )
+    Spacer(modifier = Modifier.height(6.dp))
+    OutlinedButton(
+        enabled = clearInput.isNotBlank(),
+        onClick = {
+            clearSiteData(parseDomains(clearInput))
+            clearInput = ""
+        },
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) { Text("Clear site data") }
 }
