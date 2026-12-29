@@ -79,10 +79,17 @@ fun ProfileManagerDialog(
     }
     val visibleProfiles = remember(profiles, profileQuery, sortMode, tabCounts) {
         val q = profileQuery.trim()
+        // Numeric query (Xi: profiles named 1,2,3): exact/prefix on the
+        // visible name only. Never match the opaque hex id, which made
+        // "1" match almost every profile and look unfiltered.
         val filtered = if (q.isBlank()) profiles else profiles.filter {
-            it.displayName.contains(q, ignoreCase = true) ||
-                it.groupName.contains(q, ignoreCase = true) ||
-                it.id.contains(q, ignoreCase = true)
+            if (q.all { c -> c.isDigit() }) {
+                it.displayName.trim() == q ||
+                    it.displayName.trim().startsWith(q)
+            } else {
+                it.displayName.contains(q, ignoreCase = true) ||
+                    it.groupName.contains(q, ignoreCase = true)
+            }
         }
         val sorted = when (sortMode) {
             "name" -> filtered.sortedBy { it.displayName.lowercase() }
@@ -143,6 +150,35 @@ fun ProfileManagerDialog(
                     ),
                     Toast.LENGTH_LONG
                 ).show()
+            }
+        }
+    }
+    // Share sheet is the primary export path (Xi): no dependence on the
+    // Downloads documents provider, which is absent inside virtual
+    // spaces (VSekat: "No content provider ...downloads.documents").
+    fun shareExport(bytes: ByteArray, filename: String) {
+        ioScope.launch {
+            val result = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching {
+                    val dir = java.io.File(context.cacheDir, "exports").apply { mkdirs() }
+                    val file = java.io.File(dir, filename)
+                    file.writeBytes(bytes)
+                    androidx.core.content.FileProvider.getUriForFile(
+                        context, "${context.packageName}.fileprovider", file
+                    )
+                }
+            }
+            result.onSuccess { uri ->
+                val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                    type = "application/zip"
+                    putExtra(android.content.Intent.EXTRA_STREAM, uri)
+                    addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                context.startActivity(
+                    android.content.Intent.createChooser(intent, "Export profiles (${bytes.size} bytes)")
+                )
+            }.onFailure {
+                Toast.makeText(context, "Export failed: ${it.message}", Toast.LENGTH_LONG).show()
             }
         }
     }
@@ -636,7 +672,7 @@ fun ProfileManagerDialog(
                                 val safeName = profile.displayName
                                     .replace(Regex("[^A-Za-z0-9_-]"), "_")
                                     .ifBlank { "profile" }
-                                bundleExportLauncher.launch("sky-$safeName.skyprofile.zip")
+                                shareExport(bytes, "sky-$safeName.skyprofile.zip")
                             } else {
                                 Toast.makeText(
                                     context, "Export failed: $error", Toast.LENGTH_LONG
@@ -755,7 +791,8 @@ fun ProfileManagerDialog(
                                     pendingExportBytes = bytes
                                     pendingExportLabel =
                                         "Exported $count profile(s) incl. cookies"
-                                    bundleExportLauncher.launch(
+                                    shareExport(
+                                        bytes,
                                         "sky-profiles-$count.skyprofiles.zip"
                                     )
                                 } else {

@@ -409,8 +409,13 @@ private fun McpScopeCard(holder: McpSettingsHolder) {
     val visible = profiles
         .filter {
             needle.isEmpty() ||
-                it.displayName.contains(needle, ignoreCase = true) ||
-                it.groupName.contains(needle, ignoreCase = true)
+                if (needle.all { c -> c.isDigit() }) {
+                    it.displayName.trim() == needle ||
+                        it.displayName.trim().startsWith(needle)
+                } else {
+                    it.displayName.contains(needle, ignoreCase = true) ||
+                        it.groupName.contains(needle, ignoreCase = true)
+                }
         }
         .sortedWith(
             compareByDescending<BrowserProfile> { it.pinned }
