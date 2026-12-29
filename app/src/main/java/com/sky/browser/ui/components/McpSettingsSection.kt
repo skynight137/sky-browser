@@ -319,7 +319,9 @@ private fun McpScopeCard(holder: McpSettingsHolder) {
     var query by remember { mutableStateOf("") }
     val allIds = profiles.map { it.id }.toSet()
     val selected = state.allowedProfileIds ?: allIds
-    val currentProfileId = McpRegistry.viewModel()?.currentProfileId?.value
+    val currentProfileIdFlow = remember { McpRegistry.viewModel()?.currentProfileId }
+    val currentProfileId by (currentProfileIdFlow?.collectAsState()
+        ?: remember { mutableStateOf<String?>(null) })
     fun applySelection(next: Set<String>) {
         McpSettings.setAllowedProfileIds(
             if (next.containsAll(allIds)) null else next
