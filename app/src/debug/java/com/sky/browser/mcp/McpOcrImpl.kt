@@ -9,6 +9,7 @@ import com.google.android.gms.common.moduleinstall.ModuleInstall
 import com.google.android.gms.common.moduleinstall.ModuleInstallRequest
 import com.google.android.gms.common.moduleinstall.ModuleInstallStatusUpdate
 import com.google.android.gms.tasks.Tasks
+import com.google.mlkit.common.MlKit
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
@@ -25,6 +26,12 @@ object McpOcrImpl {
 
     fun engineName(): String = "mlkit-latin-unbundled"
 
+    /** Explicit init: do not rely on MlKitInitProvider alone (R8 /
+     *  secondary-process safe). Idempotent. */
+    private fun ensureInit(context: Context) {
+        runCatching { MlKit.initialize(context.applicationContext) }
+    }
+
 
     /** Original Play services error, human-readable (never raw stack). */
     private fun errorDetail(context: Context, e: Throwable?): String {
@@ -40,8 +47,9 @@ object McpOcrImpl {
         val codePart = when {
             api != null -> "error ${api.statusCode}" +
                 (api.message?.takeIf { it.isNotBlank() }?.let { ": $it" } ?: "")
-            e != null -> e.javaClass.simpleName +
-                (e.message?.takeIf { it.isNotBlank() }?.let { ": $it" } ?: "")
+            e is NullPointerException ->
+                "ML Kit internal error (model component failed to load)"
+            e != null -> e.javaClass.simpleName
             else -> "no error detail"
         }
         return "$gmsPart; $codePart."
@@ -66,6 +74,7 @@ object McpOcrImpl {
         onResult: (McpOcr.ModelStatus) -> Unit
     ) {
         try {
+            ensureInit(context)
             val client = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
             ModuleInstall.getClient(context).areModulesAvailable(client)
                 .addOnSuccessListener { response ->
@@ -116,6 +125,7 @@ object McpOcrImpl {
         onResult: (McpOcr.ModelStatus) -> Unit
     ) {
         try {
+            ensureInit(context)
             val client = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
             var finished = false
             fun finish(status: McpOcr.ModelStatus) {
