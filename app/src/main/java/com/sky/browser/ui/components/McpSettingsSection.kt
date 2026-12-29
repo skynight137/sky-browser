@@ -249,6 +249,17 @@ private fun McpOcrCard() {
     var lastAttempt by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) {
         McpOcr.modelStatus(context) { status = it }
+        // Belt and braces (Xi, VSekat): never sit on "Checking…"
+        // forever if the status callback never arrives.
+        kotlinx.coroutines.delay(10_000)
+        if (status == null) {
+            status = McpOcr.ModelStatus(
+                McpOcr.ModelState.ERROR,
+                "OCR unavailable: Play services could not be reached " +
+                    "in this space/device (status check timed out). " +
+                    "Use OCR in the main Sky app (outside a virtual space)."
+            )
+        }
     }
     McpCard("OCR MODEL") {
         Text(
