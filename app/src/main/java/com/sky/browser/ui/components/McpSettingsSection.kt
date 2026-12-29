@@ -246,6 +246,7 @@ private fun McpOcrCard() {
     }
     var progress by remember { mutableStateOf<String?>(null) }
     var downloading by remember { mutableStateOf(false) }
+    var lastAttempt by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) {
         McpOcr.modelStatus(context) { status = it }
     }
@@ -261,6 +262,7 @@ private fun McpOcrCard() {
             when {
                 downloading -> progress ?: "Downloading model…"
                 status == null -> "Checking OCR model…"
+                lastAttempt != null -> lastAttempt!!
                 else -> status!!.detail
             },
             fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
@@ -281,6 +283,7 @@ private fun McpOcrCard() {
                 enabled = !downloading,
                 onClick = {
                     downloading = true
+                    lastAttempt = null
                     progress = "Requesting model from Play services…"
                     McpOcr.downloadModel(
                         context,
@@ -289,6 +292,16 @@ private fun McpOcrCard() {
                             downloading = false
                             progress = null
                             status = result
+                            // Instant failure must still look like a response
+                            // (Xi: button seemed dead when error text was
+                            // identical to the pre-click status).
+                            lastAttempt = if (
+                                result.state == McpOcr.ModelState.AVAILABLE
+                            ) {
+                                result.detail
+                            } else {
+                                "Download attempt finished: " + result.detail
+                            }
                         }
                     )
                 }
