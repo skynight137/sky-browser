@@ -116,8 +116,7 @@ object McpOcrImpl {
                         ModuleInstallStatusUpdate.InstallState.STATE_INSTALLING ->
                             onProgress("Installing model…")
                         ModuleInstallStatusUpdate.InstallState.STATE_COMPLETED -> {
-                            client.close()
-                            onResult(
+                            finish(
                                 McpOcr.ModelStatus(
                                     McpOcr.ModelState.AVAILABLE,
                                     "Model available (ML Kit Latin, on-device)."
@@ -125,8 +124,7 @@ object McpOcrImpl {
                             )
                         }
                         ModuleInstallStatusUpdate.InstallState.STATE_FAILED -> {
-                            client.close()
-                            onResult(
+                            finish(
                                 McpOcr.ModelStatus(
                                     McpOcr.ModelState.ERROR,
                                     "Model download did not finish. Play services " +
@@ -137,8 +135,7 @@ object McpOcrImpl {
                             )
                         }
                         ModuleInstallStatusUpdate.InstallState.STATE_CANCELED -> {
-                            client.close()
-                            onResult(
+                            finish(
                                 McpOcr.ModelStatus(
                                     McpOcr.ModelState.NOT_DOWNLOADED,
                                     "Model download canceled. Tap Download to retry."
@@ -153,10 +150,53 @@ object McpOcrImpl {
                 .setListener(listener)
                 .build()
             onProgress("Requesting model from Play services…")
+            var finished = false
+            fun finish(status: McpOcr.ModelStatus) {
+                if (finished) return
+                finished = true
+                runCatching { client.close() }
+                onResult(status)
+            }
+            // Watchdog: Play services sometimes never calls back (Xi:
+            // Download button looked dead). After 25s re-check status and
+            // always surface a visible result.
+            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                if (!finished) {
+                    onProgress("Still waiting for Play services… checking model status")
+                    modelStatus(context) { st ->
+                        finish(
+                            if (st.state == McpOcr.ModelState.AVAILABLE) st
+                            else McpOcr.ModelStatus(
+                                McpOcr.ModelState.ERROR,
+                                "Download did not respond. Play services could " +
+                                    "not deliver the model in this space/device. " +
+                                    "Check internet, retry, or use OCR in the " +
+                                    "main Sky app (outside a virtual space)."
+                            )
+                        )
+                    }
+                }
+            }, 25_000)
             ModuleInstall.getClient(context).installModules(request)
+                .addOnSuccessListener { response ->
+                    onProgress(
+                        if (response.areModulesAlreadyAvailable()) {
+                            "Model already available"
+                        } else {
+                            "Download requested from Play services…"
+                        }
+                    )
+                    if (response.areModulesAlreadyAvailable()) {
+                        finish(
+                            McpOcr.ModelStatus(
+                                McpOcr.ModelState.AVAILABLE,
+                                "Model available (ML Kit Latin, on-device)."
+                            )
+                        )
+                    }
+                }
                 .addOnFailureListener { e ->
-                    client.close()
-                    onResult(
+                    finish(
                         McpOcr.ModelStatus(
                             McpOcr.ModelState.ERROR,
                             "Model download did not finish. Play services " +
