@@ -66,8 +66,10 @@ object McpOcrImpl {
                     onResult(
                         McpOcr.ModelStatus(
                             McpOcr.ModelState.ERROR,
-                            "Could not check OCR model: ${e.message}. " +
-                                "Play services may be missing or disabled on this device."
+"OCR model is not available in this space/device yet: " +
+                                "Play services could not be reached here. " +
+                                "Try Download again with internet, or use OCR in " +
+                                "the main Sky app (outside a virtual space)."
                         )
                     )
                 }
@@ -75,7 +77,10 @@ object McpOcrImpl {
             onResult(
                 McpOcr.ModelStatus(
                     McpOcr.ModelState.ERROR,
-                    "OCR unavailable: ${t.message}. Play services may be missing."
+                    "OCR model is not available in this space/device yet: " +
+                        "Play services could not be reached here. Try Download " +
+                        "again with internet, or use OCR in the main Sky app " +
+                        "(outside a virtual space)."
                 )
             )
         }
@@ -124,8 +129,10 @@ object McpOcrImpl {
                             onResult(
                                 McpOcr.ModelStatus(
                                     McpOcr.ModelState.ERROR,
-                                    "Model download failed (error ${update.errorCode}). " +
-                                        "Check internet + Play services, then retry."
+                                    "Model download did not finish. Play services " +
+                                        "could not deliver the model in this " +
+                                        "space/device. Check internet, retry, or " +
+                                        "use OCR in the main Sky app."
                                 )
                             )
                         }
@@ -152,8 +159,10 @@ object McpOcrImpl {
                     onResult(
                         McpOcr.ModelStatus(
                             McpOcr.ModelState.ERROR,
-                            "Model download failed: ${e.message}. " +
-                                "Check internet + Play services, then retry."
+                            "Model download did not finish. Play services " +
+                                "could not be reached in this space/device. " +
+                                "Check internet, retry, or use OCR in the " +
+                                "main Sky app (outside a virtual space)."
                         )
                     )
                 }
@@ -161,7 +170,10 @@ object McpOcrImpl {
             onResult(
                 McpOcr.ModelStatus(
                     McpOcr.ModelState.ERROR,
-                    "OCR unavailable: ${t.message}. Play services may be missing."
+                    "OCR model is not available in this space/device yet: " +
+                        "Play services could not be reached here. Try Download " +
+                        "again with internet, or use OCR in the main Sky app " +
+                        "(outside a virtual space)."
                 )
             )
         }
