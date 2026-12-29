@@ -2,6 +2,8 @@ package com.sky.browser.mcp
 
 import android.content.Context
 import android.graphics.Bitmap
+import com.google.android.gms.common.GoogleApiAvailability
+import com.google.android.gms.common.api.ApiException
 import com.google.android.gms.common.moduleinstall.InstallStatusListener
 import com.google.android.gms.common.moduleinstall.ModuleInstall
 import com.google.android.gms.common.moduleinstall.ModuleInstallRequest
@@ -22,6 +24,28 @@ import java.util.concurrent.TimeUnit
 object McpOcrImpl {
 
     fun engineName(): String = "mlkit-latin-unbundled"
+
+
+    /** Original Play services error, human-readable (never raw stack). */
+    private fun errorDetail(context: Context, e: Throwable?): String {
+        val gms = GoogleApiAvailability.getInstance()
+            .isGooglePlayServicesAvailable(context)
+        val gmsPart = if (gms == com.google.android.gms.common.ConnectionResult.SUCCESS) {
+            "Play services present"
+        } else {
+            "Play services unavailable (result $gms: " +
+                GoogleApiAvailability.getInstance().getErrorString(gms) + ")"
+        }
+        val api = e as? ApiException
+        val codePart = when {
+            api != null -> "error ${api.statusCode}" +
+                (api.message?.takeIf { it.isNotBlank() }?.let { ": $it" } ?: "")
+            e != null -> e.javaClass.simpleName +
+                (e.message?.takeIf { it.isNotBlank() }?.let { ": $it" } ?: "")
+            else -> "no error detail"
+        }
+        return "$gmsPart; $codePart."
+    }
 
     fun recognize(bitmap: Bitmap): String? {
         var recognizer: com.google.mlkit.vision.text.TextRecognizer? = null
@@ -66,10 +90,11 @@ object McpOcrImpl {
                     onResult(
                         McpOcr.ModelStatus(
                             McpOcr.ModelState.ERROR,
-"OCR model is not available in this space/device yet: " +
-                                "Play services could not be reached here. " +
-                                "Try Download again with internet, or use OCR in " +
-                                "the main Sky app (outside a virtual space)."
+                        "OCR model is not available yet. " +
+                                errorDetail(context, e) +
+                                " Try Download again with internet; if this " +
+                                "persists the unbundled model cannot be " +
+                                "delivered to this install."
                         )
                     )
                 }
@@ -77,10 +102,9 @@ object McpOcrImpl {
             onResult(
                 McpOcr.ModelStatus(
                     McpOcr.ModelState.ERROR,
-                    "OCR model is not available in this space/device yet: " +
-                        "Play services could not be reached here. Try Download " +
-                        "again with internet, or use OCR in the main Sky app " +
-                        "(outside a virtual space)."
+                        "OCR model is not available yet. " +
+                        errorDetail(context, t) +
+                        " Try Download again with internet."
                 )
             )
         }
@@ -187,10 +211,9 @@ object McpOcrImpl {
                     finish(
                         McpOcr.ModelStatus(
                             McpOcr.ModelState.ERROR,
-                            "Model download did not finish. Play services " +
-                                "could not be reached in this space/device. " +
-                                "Check internet, retry, or use OCR in the " +
-                                "main Sky app (outside a virtual space)."
+                            "Model download did not finish. " +
+                                errorDetail(context, e) +
+                                " Check internet and retry."
                         )
                     )
                 }
@@ -198,10 +221,9 @@ object McpOcrImpl {
             onResult(
                 McpOcr.ModelStatus(
                     McpOcr.ModelState.ERROR,
-                    "OCR model is not available in this space/device yet: " +
-                        "Play services could not be reached here. Try Download " +
-                        "again with internet, or use OCR in the main Sky app " +
-                        "(outside a virtual space)."
+                        "OCR model is not available yet. " +
+                        errorDetail(context, t) +
+                        " Try Download again with internet."
                 )
             )
         }
