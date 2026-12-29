@@ -51,11 +51,12 @@ class McpUnitTest {
                 "media_control", "download_manage", "tab_duplicate",
                 "selection", "http_request", "ssl_info",
                 "create_profile", "delete_profile", "rename_profile",
-                "clone_profile"
+                "clone_profile", "userscript_manage", "element_picker",
+                "named_session", "screenshot_diff", "ocr_screenshot"
             ),
             names
         )
-        assertEquals(114, names.size)
+        assertEquals(119, names.size)
     }
 
     @Test
@@ -522,5 +523,45 @@ class McpUnitTest {
         val decoded = McpBatch5.decodeQr(bitmap!!)
         assertEquals("https://example.com/sky-qr", decoded?.text)
         assertEquals("QR_CODE", decoded?.format)
+    }
+
+    @Test
+    fun screenshotDiffMath() {
+        val white = IntArray(100) { 0xFFFFFFFF.toInt() }
+        val same = McpBatch7.diffPixels(white, white.copyOf(), 10, 10)
+        assertEquals(0, same.changedPixels)
+        assertNull(same.bounds)
+        val changed = white.copyOf()
+        changed[2 * 10 + 3] = 0xFF000000.toInt()
+        changed[5 * 10 + 7] = 0xFF000000.toInt()
+        val diff = McpBatch7.diffPixels(white, changed, 10, 10)
+        assertEquals(2, diff.changedPixels)
+        assertEquals(2.0, diff.changedPercent, 0.001)
+        assertEquals(listOf(3, 2, 7, 5), diff.bounds!!.toList())
+        // Sub-threshold noise does not count.
+        val noisy = white.copyOf()
+        noisy[0] = 0xFFF0F0F0.toInt()
+        assertEquals(0, McpBatch7.diffPixels(white, noisy, 10, 10).changedPixels)
+    }
+
+    @Test
+    fun namedSessionJsonRoundTrip() {
+        val session = McpBatch7.newSession(
+            "  Work  ",
+            listOf(
+                McpBatch7.SessionTab("https://example.com/", "Example"),
+                McpBatch7.SessionTab("https://sky.example/x", "Sky")
+            ),
+            "https://example.com/"
+        )
+        assertEquals("Work", session.name)
+        val restored = McpBatch7.NamedSession.fromJson(session.toJson())
+        assertEquals(session.id, restored?.id)
+        assertEquals(2, restored?.tabs?.size)
+        assertEquals("https://sky.example/x", restored?.tabs?.get(1)?.url)
+        assertTrue(McpBatch7.isRestorableUrl("https://example.com"))
+        assertTrue(!McpBatch7.isRestorableUrl("file:///etc/passwd"))
+        assertTrue(!McpBatch7.isRestorableUrl("javascript:alert(1)"))
+        assertTrue(!McpBatch7.isRestorableUrl(""))
     }
 }

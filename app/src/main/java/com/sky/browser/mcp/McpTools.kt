@@ -493,6 +493,34 @@ object McpTools {
                 JSONObject().put("profileId", prop("string", "Source profile id; omit for current profile."))
                     .put("name", prop("string", "Clone name; default '<source> copy'."))
                     .put("switch", prop("boolean", "Switch to the clone, default false."))))
+            .put(tool("userscript_manage", "Manage user scripts: action=list|install|toggle|delete. Scripts are global across profiles (app behaviour); current profile must be in MCP scope. Install from code or https url; @grant powers stay grant-gated in the engine. Requires the evaluate_js opt-in.",
+                JSONObject().put("action", prop("string", "Default list."))
+                    .put("code", prop("string", "Script source for install (cap 500000 chars)."))
+                    .put("url", prop("string", "https URL to fetch script source from for install."))
+                    .put("id", prop("integer", "Script id from list (toggle/delete)."))
+                    .put("name", prop("string", "Script name (toggle/delete alternative to id)."))
+                    .put("enabled", prop("boolean", "Desired state for toggle; omit to flip."))
+                    .put("confirm", prop("boolean", "Must be true for delete."))))
+            .put(tool("element_picker", "Visual element picker: action=start arms tap-to-pick on the tab (user taps, element highlighted, click swallowed), status returns the picked selector/bounds/tag/text, cancel disarms, pick with x/y resolves elementFromPoint immediately. Requires the evaluate_js opt-in.",
+                JSONObject().put("action", prop("string", "'start', 'status' (default), 'cancel', or 'pick'."))
+                    .put("x", prop("integer", "Viewport x for pick."))
+                    .put("y", prop("integer", "Viewport y for pick."))
+                    .put("tabId", tabId)))
+            .put(tool("named_session", "Named tab sessions per profile: action=save (current http(s) tabs under name, overwrite same name), list, restore (open saved tabs; replace=true closes current normal tabs first), delete. Mutations require the evaluate_js opt-in.",
+                JSONObject().put("action", prop("string", "Default list."))
+                    .put("name", prop("string", "Session name (save/restore/delete)."))
+                    .put("sessionId", prop("string", "Session id from list (restore/delete)."))
+                    .put("replace", prop("boolean", "Restore: close current normal tabs first."))))
+            .put(tool("screenshot_diff", "Screenshot diff: action=capture stores an in-memory baseline under label, compare diffs the tab (or imageBase64) against it returning changedPercent + changed bounds, list/delete manage baselines. Baselines cleared on MCP stop.",
+                JSONObject().put("action", prop("string", "'capture', 'compare', 'list', or 'delete'."))
+                    .put("label", prop("string", "Baseline label, default 'default'."))
+                    .put("imageBase64", prop("string", "Compare this image instead of capturing the tab."))
+                    .put("threshold", prop("integer", "Per-channel noise threshold, default 16."))
+                    .put("tabId", tabId)))
+            .put(tool("ocr_screenshot", "OCR the tab capture (or imageBase64) on-device (ML Kit bundled Latin; unavailable in the F-Droid build, reported honestly). Returns recognized text.",
+                JSONObject().put("imageBase64", prop("string", "OCR this image instead of capturing the tab."))
+                    .put("maxChars", prop("integer", "Cap, default 50000."))
+                    .put("tabId", tabId)))
 
     }
 
@@ -672,6 +700,11 @@ object McpTools {
         "delete_profile" -> deleteProfile(args)
         "rename_profile" -> renameProfile(args)
         "clone_profile" -> cloneProfile(args)
+        "userscript_manage" -> userscriptManage(args)
+        "element_picker" -> elementPicker(args)
+        "named_session" -> namedSession(args)
+        "screenshot_diff" -> screenshotDiff(args)
+        "ocr_screenshot" -> ocrScreenshot(args)
         else -> throw McpToolException("Unknown tool: $name")
     }
 
@@ -6445,6 +6478,428 @@ object McpTools {
             result.put("currentProfileId", vm.currentProfileId.value)
         }
         return jsonResult(result)
+    }
+
+    // ---- Batch 7 (Xi: userscript manage, element picker, named
+    // sessions, screenshot diff, OCR — agent hands, app-related only) ----
+
+    private fun userscriptManage(args: JSONObject): JSONObject {
+        requireInteractionOptIn("userscript_manage")
+        // Scripts are global across profiles in the app; still require
+        // the current profile in scope + unlocked (data-tool gate).
+        dataProfileId()
+        val manager = com.sky.browser.userscripts.UserScriptManager
+        val action = args.optString("action", "list").lowercase()
+        fun scriptJson(entity: com.sky.browser.data.model.UserScriptEntity): JSONObject {
+            val meta = com.sky.browser.userscripts.UserScriptMetadataParser
+                .parse(entity.code, entity.name)
+            return JSONObject()
+                .put("id", entity.id).put("name", entity.name)
+                .put("enabled", entity.enabled)
+                .put("version", meta.version)
+                .put("description", meta.description.take(300))
+                .put("matches", JSONArray(meta.matches.take(50)))
+                .put("grants", JSONArray(meta.grants.take(50)))
+                .put("sourceDomain", McpLog.domainOf(entity.sourceUrl) ?: JSONObject.NULL)
+                .put("codeChars", entity.code.length)
+                .put("updatedAt", entity.updatedAt)
+        }
+        fun findScript(): com.sky.browser.data.model.UserScriptEntity {
+            val id = if (args.has("id")) args.optLong("id") else -1L
+            val name = args.optString("name")
+            return manager.scripts.value.firstOrNull { it.id == id }
+                ?: manager.scripts.value.firstOrNull {
+                    name.isNotBlank() && it.name == name
+                }
+                ?: throw McpToolException("User script not found (id or name).")
+        }
+        return when (action) {
+            "list" -> jsonResult(JSONObject()
+                .put("masterEnabled", manager.masterEnabled.value)
+                .put("count", manager.scripts.value.size)
+                .put("scripts", JSONArray().also { arr ->
+                    manager.scripts.value.forEach { arr.put(scriptJson(it)) }
+                })
+                .put("note", "Scripts are global across profiles; code is " +
+                    "never echoed, @grant powers stay grant-gated."))
+            "install" -> {
+                val url = args.optString("url")
+                var code = args.optString("code")
+                if (code.isBlank() && url.isNotBlank()) {
+                    requireCookieUrl(url)
+                    code = runBlocking { manager.fetchScriptText(url) }
+                }
+                if (code.isBlank()) {
+                    throw McpToolException("code or url is required for install")
+                }
+                if (code.length > 500_000) {
+                    throw McpToolException("Script exceeds 500000 chars.")
+                }
+                val id = runBlocking { manager.install(code, url) }
+                if (id < 0) throw McpToolException("Install failed (store unavailable).")
+                // Room flow updates async; report from the parsed metadata.
+                val meta = com.sky.browser.userscripts.UserScriptMetadataParser.parse(code)
+                jsonResult(JSONObject().put("installed", true).put("id", id)
+                    .put("name", meta.name).put("version", meta.version)
+                    .put("matches", JSONArray(meta.matches.take(50)))
+                    .put("grants", JSONArray(meta.grants.take(50)))
+                    .put("enabled", true))
+            }
+            "toggle" -> {
+                val script = findScript()
+                val enabled = if (args.has("enabled")) {
+                    args.optBoolean("enabled")
+                } else !script.enabled
+                runBlocking { manager.setEnabled(script, enabled) }
+                jsonResult(JSONObject().put("id", script.id)
+                    .put("name", script.name).put("enabled", enabled))
+            }
+            "delete" -> {
+                if (!args.optBoolean("confirm", false)) {
+                    throw McpToolException(
+                        "userscript_manage delete requires confirm=true.")
+                }
+                val script = findScript()
+                runBlocking { manager.delete(script) }
+                jsonResult(JSONObject().put("deleted", true)
+                    .put("id", script.id).put("name", script.name))
+            }
+            else -> throw McpToolException(
+                "action must be list|install|toggle|delete")
+        }
+    }
+
+    /**
+     * Selector/bounds probe shared by picker pick + tap capture.
+     * Selector: #id when present, else a unique-class or nth-of-type
+     * path from body (capped depth), verified unique in-page.
+     */
+    private val pickerDescribeJs = """
+        function __skyDescribe(el){
+          if(!el||el.nodeType!==1)return null;
+          function esc(s){return String(s).replace(/([ !"#$%&'()*+,.\/:;<=>?@\[\\\]^`{|}~])/g,'\\$1');}
+          function unique(sel){try{return document.querySelectorAll(sel).length===1;}catch(e){return false;}}
+          var selector=null;
+          if(el.id&&unique('#'+esc(el.id)))selector='#'+esc(el.id);
+          if(!selector&&el.classList&&el.classList.length){
+            var cls='.'+Array.prototype.map.call(el.classList,esc).join('.');
+            var cand=el.tagName.toLowerCase()+cls;
+            if(unique(cand))selector=cand;
+          }
+          if(!selector){
+            var parts=[];var node=el;
+            while(node&&node.nodeType===1&&node!==document.body&&parts.length<8){
+              var part=node.tagName.toLowerCase();
+              var parent=node.parentElement;
+              if(parent){
+                var sibs=Array.prototype.filter.call(parent.children,
+                  function(c){return c.tagName===node.tagName;});
+                if(sibs.length>1)part+=':nth-of-type('+(sibs.indexOf(node)+1)+')';
+              }
+              parts.unshift(part);node=parent;
+              var joined=parts.join(' > ');
+              if(unique(joined)){selector=joined;break;}
+            }
+            if(!selector)selector=parts.join(' > ');
+          }
+          var r=el.getBoundingClientRect();
+          return {selector:selector,tag:el.tagName.toLowerCase(),
+            text:(el.innerText||el.value||el.getAttribute('aria-label')||'')
+              .trim().slice(0,200),
+            href:el.href||null,
+            bounds:{x:r.x,y:r.y,width:r.width,height:r.height},
+            innerWidth:window.innerWidth,innerHeight:window.innerHeight};
+        }
+    """.trimIndent()
+
+    private fun elementPicker(args: JSONObject): JSONObject {
+        requireInteractionOptIn("element_picker")
+        val tabId = resolveTabId(args)
+        val action = args.optString("action", "status").lowercase()
+        return when (action) {
+            "pick" -> {
+                if (!args.has("x") || !args.has("y")) {
+                    throw McpToolException("pick requires x and y")
+                }
+                val info = jsJson(tabId, """
+                    (function(){$pickerDescribeJs
+                    var el=document.elementFromPoint(${args.optInt("x")},${args.optInt("y")});
+                    var d=__skyDescribe(el);
+                    return d?Object.assign({picked:true},d)
+                      :{picked:false,error:'no element at point'};})()
+                """.trimIndent())
+                jsonResult(info.put("tabId", tabId))
+            }
+            "start" -> {
+                val info = jsJson(tabId, """
+                    (function(){$pickerDescribeJs
+                    if(window.__skyPicker&&window.__skyPicker.cleanup)
+                      window.__skyPicker.cleanup();
+                    var state={picked:null,cleanup:null};
+                    var box=document.createElement('div');
+                    box.style.cssText='position:fixed;z-index:2147483647;'+
+                      'pointer-events:none;border:2px solid #7c5cff;'+
+                      'background:rgba(124,92,255,0.15);display:none';
+                    document.documentElement.appendChild(box);
+                    function onMove(e){
+                      var el=document.elementFromPoint(e.clientX,e.clientY);
+                      if(!el||el===box)return;
+                      var r=el.getBoundingClientRect();
+                      box.style.display='block';
+                      box.style.left=r.x+'px';box.style.top=r.y+'px';
+                      box.style.width=r.width+'px';box.style.height=r.height+'px';
+                    }
+                    function onClick(e){
+                      e.preventDefault();e.stopPropagation();
+                      var el=document.elementFromPoint(e.clientX,e.clientY);
+                      state.picked=__skyDescribe(el);
+                      cleanup();
+                    }
+                    function cleanup(){
+                      document.removeEventListener('click',onClick,true);
+                      document.removeEventListener('pointermove',onMove,true);
+                      if(box.parentNode)box.parentNode.removeChild(box);
+                    }
+                    state.cleanup=cleanup;
+                    document.addEventListener('click',onClick,true);
+                    document.addEventListener('pointermove',onMove,true);
+                    window.__skyPicker=state;
+                    return {picking:true};})()
+                """.trimIndent())
+                jsonResult(info.put("tabId", tabId).put("note",
+                    "Tap an element in Sky; poll action=status for the result. " +
+                        "The tap click is swallowed, page is not navigated."))
+            }
+            "status" -> {
+                val info = jsJson(tabId, """
+                    (function(){var s=window.__skyPicker;
+                    if(!s)return {picking:false,picked:null};
+                    if(s.picked)return Object.assign({picking:false},s.picked,
+                      {picked:true});
+                    return {picking:true,picked:null};})()
+                """.trimIndent())
+                jsonResult(info.put("tabId", tabId))
+            }
+            "cancel" -> {
+                jsJson(tabId, """
+                    (function(){var s=window.__skyPicker;
+                    if(s&&s.cleanup)s.cleanup();
+                    window.__skyPicker=null;return {picking:false};})()
+                """.trimIndent())
+                jsonResult(JSONObject().put("tabId", tabId)
+                    .put("picking", false).put("cancelled", true))
+            }
+            else -> throw McpToolException(
+                "action must be start|status|cancel|pick")
+        }
+    }
+
+    private fun namedSession(args: JSONObject): JSONObject {
+        val profileId = dataProfileId()
+        val vm = viewModel()
+        val context = appContext()
+        var sessions = McpBatch7.loadSessions(context, profileId)
+        val action = args.optString("action", "list").lowercase()
+        fun sessionsJson(): JSONArray = JSONArray().also { arr ->
+            sessions.forEach { s ->
+                arr.put(JSONObject().put("sessionId", s.id)
+                    .put("name", s.name).put("tabCount", s.tabs.size)
+                    .put("createdAtMs", s.createdAtMs)
+                    .put("tabs", JSONArray().also { tabs ->
+                        s.tabs.forEach { t ->
+                            tabs.put(JSONObject().put("title", t.title)
+                                .put("domain", McpLog.domainOf(t.url)
+                                    ?: JSONObject.NULL))
+                        }
+                    }))
+            }
+        }
+        fun findSession(): McpBatch7.NamedSession {
+            val id = args.optString("sessionId").ifBlank { args.optString("id") }
+            val name = args.optString("name")
+            return sessions.firstOrNull { it.id == id }
+                ?: sessions.firstOrNull { name.isNotBlank() && it.name == name }
+                ?: throw McpToolException("Session not found (sessionId or name).")
+        }
+        return when (action) {
+            "list" -> jsonResult(JSONObject().put("profileId", profileId)
+                .put("sessions", sessionsJson()))
+            "save" -> {
+                requireInteractionOptIn("named_session")
+                val name = args.optString("name").trim()
+                if (name.isBlank()) throw McpToolException("name is required")
+                val tabs = vm.normalTabs.value
+                    .filter { it.profileId == profileId && !it.isPrivate }
+                    .filter { McpBatch7.isRestorableUrl(it.url) }
+                    .map { McpBatch7.SessionTab(it.url, it.title) }
+                if (tabs.isEmpty()) {
+                    throw McpToolException("No http(s) tabs to save in this profile.")
+                }
+                val activeUrl = vm.activeTabState.value?.url ?: ""
+                val session = McpBatch7.newSession(name, tabs, activeUrl)
+                val replaced = sessions.any { it.name == session.name }
+                sessions = sessions.filterNot { it.name == session.name } + session
+                if (sessions.size > McpBatch7.MAX_SESSIONS_PER_PROFILE) {
+                    throw McpToolException(
+                        "At most ${McpBatch7.MAX_SESSIONS_PER_PROFILE} sessions per profile.")
+                }
+                McpBatch7.saveSessions(context, profileId, sessions)
+                jsonResult(JSONObject().put("profileId", profileId)
+                    .put("saved", true).put("replaced", replaced)
+                    .put("sessionId", session.id).put("name", session.name)
+                    .put("tabCount", session.tabs.size))
+            }
+            "restore" -> {
+                requireInteractionOptIn("named_session")
+                val session = findSession()
+                val replace = args.optBoolean("replace", false)
+                if (replace) {
+                    val current = vm.normalTabs.value
+                        .filter { it.profileId == profileId && !it.isPrivate }
+                    onMain { current.forEach { vm.closeTab(it.id) } }
+                }
+                val opened = mutableListOf<String>()
+                for (tab in session.tabs) {
+                    if (!McpBatch7.isRestorableUrl(tab.url)) continue
+                    opened += onMain { vm.mcpOpenTab(tab.url, profileId) }
+                }
+                jsonResult(JSONObject().put("profileId", profileId)
+                    .put("restored", true).put("name", session.name)
+                    .put("openedTabs", JSONArray(opened))
+                    .put("openedCount", opened.size)
+                    .put("replace", replace))
+            }
+            "delete" -> {
+                requireInteractionOptIn("named_session")
+                val session = findSession()
+                sessions = sessions.filterNot { it.id == session.id }
+                McpBatch7.saveSessions(context, profileId, sessions)
+                jsonResult(JSONObject().put("profileId", profileId)
+                    .put("deleted", true).put("name", session.name))
+            }
+            else -> throw McpToolException(
+                "action must be save|list|restore|delete")
+        }
+    }
+
+    /** Decode a base64 image arg, capped; caller recycles. */
+    private fun decodeImageArg(base64: String): Bitmap {
+        if (base64.length > 8_000_000) {
+            throw McpToolException("imageBase64 exceeds size cap.")
+        }
+        val bytes = runCatching { Base64.decode(base64, Base64.DEFAULT) }
+            .getOrElse { throw McpToolException("imageBase64 is not valid base64.") }
+        return android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+            ?: throw McpToolException("imageBase64 is not a decodable image.")
+    }
+
+    /** Downscale to a common diff width, preserving aspect. */
+    private fun scaledForDiff(bitmap: Bitmap, targetWidth: Int): Bitmap {
+        if (bitmap.width == targetWidth) {
+            return bitmap.copy(Bitmap.Config.ARGB_8888, false) ?: bitmap
+        }
+        val targetHeight = (bitmap.height.toLong() * targetWidth / bitmap.width)
+            .toInt().coerceAtLeast(1)
+        return Bitmap.createScaledBitmap(bitmap, targetWidth, targetHeight, true)
+    }
+
+    private fun screenshotDiff(args: JSONObject): JSONObject {
+        val action = args.optString("action", "compare").lowercase()
+        val label = args.optString("label", "default").trim()
+            .ifBlank { "default" }.take(80)
+        return when (action) {
+            "list" -> jsonResult(JSONObject()
+                .put("labels", JSONArray(McpBatch7.baselineLabels())))
+            "delete" -> jsonResult(JSONObject().put("label", label)
+                .put("deleted", McpBatch7.removeBaseline(label)))
+            "capture" -> {
+                val tabId = resolveTabId(args)
+                val bitmap = captureBitmap(tabId)
+                val stored = scaledForDiff(bitmap, 360)
+                bitmap.recycle()
+                if (!McpBatch7.putBaseline(label, stored)) {
+                    stored.recycle()
+                    throw McpToolException(
+                        "At most ${McpBatch7.MAX_BASELINES} baselines; delete one first.")
+                }
+                jsonResult(JSONObject().put("label", label)
+                    .put("captured", true)
+                    .put("width", stored.width).put("height", stored.height)
+                    .put("note", "Baseline is in-memory, cleared on MCP stop."))
+            }
+            "compare" -> {
+                val baseline = McpBatch7.baseline(label)
+                    ?: throw McpToolException(
+                        "No baseline '$label'; action=capture first.")
+                val currentRaw = if (args.optString("imageBase64").isNotBlank()) {
+                    decodeImageArg(args.optString("imageBase64"))
+                } else {
+                    captureBitmap(resolveTabId(args))
+                }
+                val current = scaledForDiff(currentRaw, baseline.width)
+                currentRaw.recycle()
+                try {
+                    // Height mismatch (scroll/layout change): compare the
+                    // overlapping height and report both heights honestly.
+                    val height = minOf(baseline.height, current.height)
+                    val a = IntArray(baseline.width * height)
+                    val b = IntArray(baseline.width * height)
+                    baseline.getPixels(a, 0, baseline.width, 0, 0, baseline.width, height)
+                    current.getPixels(b, 0, baseline.width, 0, 0, baseline.width, height)
+                    val threshold = args.optInt("threshold", 16).coerceIn(0, 255)
+                    val diff = McpBatch7.diffPixels(
+                        a, b, baseline.width, height, threshold)
+                    val result = JSONObject().put("label", label)
+                        .put("width", diff.width)
+                        .put("comparedHeight", height)
+                        .put("baselineHeight", baseline.height)
+                        .put("currentHeight", current.height)
+                        .put("changedPixels", diff.changedPixels)
+                        .put("totalPixels", diff.totalPixels)
+                        .put("changedPercent",
+                            Math.round(diff.changedPercent * 100) / 100.0)
+                        .put("identical", diff.changedPixels == 0 &&
+                            baseline.height == current.height)
+                    diff.bounds?.let { bounds ->
+                        result.put("bounds", JSONObject()
+                            .put("left", bounds[0]).put("top", bounds[1])
+                            .put("right", bounds[2]).put("bottom", bounds[3]))
+                    } ?: result.put("bounds", JSONObject.NULL)
+                    jsonResult(result)
+                } finally {
+                    current.recycle()
+                }
+            }
+            else -> throw McpToolException(
+                "action must be capture|compare|list|delete")
+        }
+    }
+
+    private fun ocrScreenshot(args: JSONObject): JSONObject {
+        val bitmap = if (args.optString("imageBase64").isNotBlank()) {
+            decodeImageArg(args.optString("imageBase64"))
+        } else {
+            captureBitmap(resolveTabId(args), maxWidth = 1440)
+        }
+        try {
+            val text = McpOcr.recognize(bitmap)
+                ?: return jsonResult(JSONObject()
+                    .put("available", false)
+                    .put("engine", McpOcr.engineName())
+                    .put("text", "")
+                    .put("note", "OCR is unavailable in the F-Droid build " +
+                        "(ML Kit is proprietary); the release build bundles it."))
+            val cap = args.optInt("maxChars", 50_000).coerceIn(1, 200_000)
+            return jsonResult(JSONObject()
+                .put("available", true)
+                .put("engine", McpOcr.engineName())
+                .put("width", bitmap.width).put("height", bitmap.height)
+                .put("text", text.take(cap))
+                .put("truncated", text.length > cap)
+                .put("chars", text.length))
+        } finally {
+            bitmap.recycle()
+        }
     }
 
 }

@@ -28,7 +28,7 @@
 
 **Sky Browser** is an open-source, minimalist Android browser designed for low overhead and practical privacy controls. It offers isolated browsing profiles, a built-in ad and tracker blocker, and background web-media playback with lock-screen controls.
 
-Sky includes Tampermonkey-style user scripts, a native `GM_cookie` API, an MCP server, and Keep run Foreground live page rendering.
+Sky includes Tampermonkey-style user scripts, a native `GM_cookie` API, an MCP server (119 tools, see `docs/MCP.md`), and Keep run Foreground live page rendering.
 
 Built purely in **Kotlin** and **Jetpack Compose (Material Design 3)**, Sky delivers dynamic Material You theming, instant cold starts, and buttery-smooth 120Hz scrolling.
 
