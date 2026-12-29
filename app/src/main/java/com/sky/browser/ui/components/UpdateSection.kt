@@ -33,8 +33,8 @@ import com.sky.browser.update.UpdateSource
  * Settings > Updates: Check Update source beta/stable (Xi,
  * 2026-12-29). Stable tracks the official Latest release; beta
  * tracks the rolling dev prerelease. With Check Update on, Sky
- * checks periodically and notifies when a newer build exists; the
- * user downloads and installs it manually.
+ * checks when the app is opened and notifies once per new version;
+ * the user downloads and installs it manually.
  */
 fun LazyListScope.updateItems() {
     item(key = "updates_section") {
@@ -112,8 +112,9 @@ fun LazyListScope.updateItems() {
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "Check for a newer ${source.label.lowercase()} build " +
-                            "and notify you. You download and install it yourself.",
+                        text = "When you open Sky, check for a newer " +
+                            "${source.label.lowercase()} build and notify you once. " +
+                            "You download and install it yourself.",
                         fontSize = 11.5.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

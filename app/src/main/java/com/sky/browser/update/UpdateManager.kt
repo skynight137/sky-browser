@@ -31,8 +31,10 @@ import java.util.concurrent.atomic.AtomicBoolean
 /**
  * Check Update engine (Xi, 2026-12-29): with Check Update ON, Sky
  * checks the chosen source (stable = official Latest, beta = dev
- * prerelease) every 6 hours + on launch (1h throttle) and notifies
- * when a newer build exists, naming version and channel. Nothing
+ * prerelease) only when the app is opened (1h throttle) and notifies
+ * once per new version, naming version and channel. No background
+ * periodic check, so notifications never arrive out of nowhere.
+ * Nothing
  * downloads or installs in the background: the user taps the
  * notification (or Settings > Download & install), the APK downloads
  * with sha256 verification, and the normal Android install prompt
@@ -44,7 +46,6 @@ object UpdateManager {
 
     private const val CHANNEL_ID = "sky_updates"
     private const val NOTIFICATION_ID = 8932
-    private const val CHECK_INTERVAL_MS = 6L * 60 * 60 * 1000
     private const val LAUNCH_CHECK_THROTTLE_MS = 60L * 60 * 1000
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -141,29 +142,21 @@ object UpdateManager {
         }
     }
 
-    /** 6-hour inexact alarm; receiver reschedules itself and after boot. */
+    /**
+     * No background periodic check (Xi, 2026-12-29): notifications
+     * only trigger when the app is opened. This cancels any legacy
+     * alarm armed by the old Auto Update build.
+     */
     fun scheduleCheckUpdate(context: Context) {
-        if (BuildConfig.FDROID) return
-        UpdateSettings.init(context)
         val app = context.applicationContext
         val alarm = app.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
-        val pending = PendingIntent.getBroadcast(
-            app,
-            0,
+        val legacy = PendingIntent.getBroadcast(
+            app, 0,
             Intent(app, UpdateReceiver::class.java)
-                .setAction(UpdateReceiver.ACTION_CHECK_UPDATE),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                .setAction("com.sky.browser.action.AUTO_UPDATE"),
+            PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
         )
-        if (!UpdateSettings.checkUpdate.value) {
-            alarm.cancel(pending)
-            return
-        }
-        alarm.setInexactRepeating(
-            AlarmManager.RTC,
-            System.currentTimeMillis() + CHECK_INTERVAL_MS,
-            CHECK_INTERVAL_MS,
-            pending
-        )
+        if (legacy != null) alarm.cancel(legacy)
     }
 
     /**

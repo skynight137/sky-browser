@@ -24,9 +24,10 @@ Latest release.
 
 - [x] **Check Update** (Settings → Updates): default source follows
   the installed build (dev installs track Beta, stable installs track
-  Stable); checks every 6 hours and on launch (1-hour throttle) and
-  immediately after source/toggle change. A newer build is announced
-  by notification naming version + channel; the user taps to
+  Stable); checks only when the app is opened (1-hour throttle) and
+  immediately after source/toggle change, never in the background.
+  A newer build is announced once per version by system notification
+  naming version + channel; the user taps to
   download (sha256-verified) and confirms the normal Android install
   prompt. No background/silent install (Xi, 2026-12-29).
 

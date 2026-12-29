@@ -5,10 +5,9 @@ import android.content.Context
 import android.content.Intent
 
 /**
- * Periodic Check Update run (6-hour inexact alarm) and boot
- * reschedule. Runs only when Check Update is enabled; a newer build
- * on the chosen source is announced by notification, and the user
- * downloads and installs it manually.
+ * Legacy alarm/boot receiver: Check Update no longer runs in the
+ * background (Xi, 2026-12-29). Any legacy alarm is cancelled here;
+ * checks and notifications happen only when the app is opened.
  */
 class UpdateReceiver : BroadcastReceiver() {
 
@@ -19,11 +18,8 @@ class UpdateReceiver : BroadcastReceiver() {
                 UpdateManager.scheduleCheckUpdate(context)
             }
             ACTION_CHECK_UPDATE -> {
-                if (UpdateSettings.checkUpdate.value) {
-                    UpdateManager.checkNow(context, notify = true)
-                }
-                // setInexactRepeating keeps firing; re-arm anyway so a
-                // source/Check Update change is reflected.
+                // Legacy periodic alarm from an older build: cancel it,
+                // never check or notify from the background.
                 UpdateManager.scheduleCheckUpdate(context)
             }
         }

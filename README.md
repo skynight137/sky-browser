@@ -263,7 +263,8 @@ For Google Play, build an Android App Bundle instead:
 **Check Update:** Settings → Updates picks the source — **Stable**
 (official Latest release) or **Beta** (rolling `dev` prerelease) —
 and the **Check Update** toggle. With Check Update on, Sky checks
-every 6 hours and on launch (1-hour throttle); the default source
+only when the app is opened (1-hour throttle), never in the
+background; the default source
 follows the installed build (dev installs track Beta, stable
 installs track Stable), and changing the source or toggle checks
 immediately. When a newer build exists, Sky notifies you with the

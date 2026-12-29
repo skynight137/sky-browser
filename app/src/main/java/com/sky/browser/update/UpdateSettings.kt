@@ -31,9 +31,9 @@ enum class UpdateSource(val id: String, val label: String) {
  * Check Update preferences (Xi, 2026-12-29): source beta/stable plus
  * the Check Update toggle. Stable tracks the official Latest release
  * (published only when Xi says so, L-017); beta tracks the rolling
- * `dev` prerelease. Check Update defaults ON and only checks: periodic
- * (AlarmManager, see [UpdateReceiver]) plus a throttled on-launch
- * check, then a notification naming the new version and channel. The
+ * `dev` prerelease. Check Update defaults ON and only checks when
+ * the app is opened (throttled), then one system notification per
+ * new version naming version and channel. No background check. The
  * user taps to download and install manually (see [UpdateManager]);
  * nothing installs in the background.
  */
