@@ -260,8 +260,12 @@ rides the app store; scripts are global across profiles, code is never
 echoed back, install is capped at 500k chars, delete needs `confirm=true`,
 and @grant powers stay grant-gated in the engine. `element_picker` start
 arms tap-to-pick in the tab (highlight box, tap click swallowed so the page
-does not navigate), status polls the picked selector/bounds/tag/text,
-pick resolves x/y immediately; selectors are verified unique in-page
+does not navigate), status polls the picked selector/bounds/tag/text/href,
+pick resolves x/y immediately; `multi=true` keeps picking (green highlights
+stay, tap again toggles off, in-page Done/Cancel bar with selected-count +
+selector summary, `action=done` also finishes) and status returns
+`elements[]` (selector/tag/text/href/bounds per element); selectors are
+verified unique in-page
 (#id, unique class, else nth-of-type path). `named_session` saves the
 current profile's http(s) tabs under a name (persisted per profile,
 same-name overwrite), restore opens them additively or with `replace=true`
