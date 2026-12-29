@@ -8,13 +8,15 @@ import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import java.util.concurrent.TimeUnit
 
 /**
- * ML Kit bundled Latin text recognition (on-device, no network).
+ * ML Kit unbundled Latin text recognition: model is
+ * delivered by Play services (downloaded once), APK stays light;
+ * recognition itself is on-device.
  * Release/debug only: ML Kit is proprietary, so the fdroid build
  * type ships a stub instead (see src/fdroid).
  */
 object McpOcrImpl {
 
-    fun engineName(): String = "mlkit-latin-bundled"
+    fun engineName(): String = "mlkit-latin-unbundled"
 
     fun recognize(bitmap: Bitmap): String? {
         val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
