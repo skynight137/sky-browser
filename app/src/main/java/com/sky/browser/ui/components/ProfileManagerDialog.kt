@@ -117,15 +117,28 @@ fun ProfileManagerDialog(
             ioScope.launch {
                 val result = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                     runCatching {
-                        val stream = context.contentResolver.openOutputStream(uri)
+                        // "wt" truncates the SAF-created empty file and
+                        // fd.sync() flushes, so providers update the
+                        // recorded size (picker showed 0 byte before).
+                        val pfd = context.contentResolver.openFileDescriptor(uri, "wt")
                             ?: throw IllegalStateException("Could not open export file")
-                        stream.use { it.write(bytes) }
+                        pfd.use { fd ->
+                            java.io.FileOutputStream(fd.fileDescriptor).use { out ->
+                                out.write(bytes)
+                                out.flush()
+                                fd.fileDescriptor.sync()
+                            }
+                        }
                     }
                 }
                 Toast.makeText(
                     context,
                     result.fold(
-                        { pendingExportLabel ?: "Profile bundle exported (cookies included, password-encrypted)" },
+                        {
+                            (pendingExportLabel
+                                ?: "Profile bundle exported (cookies included, password-encrypted)") +
+                                " — ${bytes.size} bytes"
+                        },
                         { "Export failed: ${it.message}" }
                     ),
                     Toast.LENGTH_LONG
@@ -779,6 +792,11 @@ fun ProfileManagerDialog(
                 Column {
                     val list = entries
                     if (list == null) {
+                        Text(
+                            "File size: ${bytes.size} bytes (read from file).",
+                            fontSize = 13.sp, fontWeight = FontWeight.SemiBold
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
                         Text(
                             "Enter the bundle/archive password. Profiles import " +
                                 "with their cookies; you then pick which ones and " +
