@@ -32,7 +32,9 @@ import androidx.core.content.edit
  */
 object McpSettings {
 
-    const val PORT = 8931
+    const val DEFAULT_PORT = 8931
+    const val MIN_PORT = 1024
+    const val MAX_PORT = 65535
     const val PATH = "/mcp"
 
     private const val PREFS = "mcp_server"
@@ -46,6 +48,7 @@ object McpSettings {
         /** null = all non-private profiles in scope; otherwise explicit set. */
         val allowedProfileIds: Set<String>? = null,
         val running: Boolean = false,
+        val port: Int = DEFAULT_PORT,
         val log: List<McpLogEntry> = emptyList()
     )
 
@@ -65,6 +68,7 @@ object McpSettings {
             allowEvaluateJs = p.getBoolean("allow_evaluate_js", false),
             allowCookies = p.getBoolean("allow_cookies", false),
             allowPrivateTabs = p.getBoolean("allow_private", false),
+            port = validPort(p.getInt("port", DEFAULT_PORT)) ?: DEFAULT_PORT,
             allowedProfileIds = p.getString("allowed_profiles", null)
                 ?.let { raw -> runCatching { JSONArray(raw) }.getOrNull() }
                 ?.let { arr -> (0 until arr.length()).map { arr.optString(it) }.filter { it.isNotBlank() }.toSet() },
@@ -109,6 +113,31 @@ object McpSettings {
     }
 
     fun setRunning(value: Boolean) = update { it.copy(running = value) }
+
+    /** Valid MCP port: unprivileged range only; null when invalid. */
+    fun validPort(value: Int): Int? =
+        value.takeIf { it in MIN_PORT..MAX_PORT }
+
+    fun validPort(raw: String?): Int? =
+        raw?.trim()?.toIntOrNull()?.let { validPort(it) }
+
+    /** Persist a user-chosen port. False when out of range. */
+    fun setPort(value: Int): Boolean {
+        val port = validPort(value) ?: return false
+        requirePrefs().edit { putInt("port", port) }
+        update { it.copy(port = port) }
+        return true
+    }
+
+    fun port(): Int = _state.value.port
+
+    /**
+     * Masked token for display: first 4 + last 4 only (abcd...wxyz).
+     * The full token leaves Settings only via Copy / QR pairing.
+     */
+    fun maskedToken(token: String): String =
+        if (token.length <= 8) "••••••••"
+        else token.take(4) + "..." + token.takeLast(4)
 
     fun profileInScope(profileId: String): Boolean {
         if (profileId == "private_session") return _state.value.allowPrivateTabs
@@ -278,7 +307,7 @@ object McpSettings {
         return fresh
     }
 
-    fun endpointDisplay(): String = "http://${lanAddress() ?: "<device-ip>"}:$PORT$PATH"
+    fun endpointDisplay(): String = "http://${lanAddress() ?: "<device-ip>"}:${port()}$PATH"
 
     /** Client config snippet with a placeholder token (never the real one in logs). */
     fun clientConfigSnippet(): String = JSONObject()

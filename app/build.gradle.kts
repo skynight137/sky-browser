@@ -217,6 +217,10 @@ dependencies {
   implementation(libs.kotlinx.coroutines.android)
   implementation(libs.kotlinx.coroutines.core)
   implementation(libs.zxing.core)
+  // OCR engine (ocr_screenshot): ML Kit bundled model, release/debug
+  // only so the fdroid build stays proprietary-free (stub in src/fdroid).
+  "releaseImplementation"(libs.mlkit.text.recognition)
+  "debugImplementation"(libs.mlkit.text.recognition)
 
   testImplementation(libs.androidx.compose.ui.test.junit4)
   testImplementation(libs.androidx.core)

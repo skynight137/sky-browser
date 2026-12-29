@@ -8,9 +8,14 @@ MCP client (Claude Code, etc.) can drive Sky over LAN/Tailscale.
 Settings → **MCP SERVER** → toggle on. Default **OFF**; off = no listener.
 While running, a persistent notification shows with a Stop action.
 
-- Endpoint: `http://<device-ip>:8931/mcp` (Streamable HTTP, JSON-RPC 2.0)
+- Endpoint: `http://<device-ip>:8931/mcp` (Streamable HTTP, JSON-RPC 2.0).
+  The port is user-settable in Settings (1024–65535, default 8931);
+  applying a new port restarts the server, and a bind conflict stops it
+  with a clear toast instead of silently keeping the old port.
 - Auth: `Authorization: Bearer <pairing token>` on every request. The token is
-  generated in Settings (copy button, QR, regenerate). Stored AES-256-GCM
+  generated in Settings (copy button, QR, regenerate). Settings shows it
+  masked (`abcd...wxyz`, first/last 4 only); the full token leaves only
+  via Copy token / Copy client config / QR pairing. Stored AES-256-GCM
   encrypted under an AndroidKeyStore key.
 - Remote access: use Tailscale (or same LAN). **Never port-forward to the
   public internet.**
@@ -41,7 +46,7 @@ and token.
 
 ## Tools
 
-114 tools: `list_tabs`, `open_tab`, `close_tab`, `navigate`, `reload`, `back`,
+119 tools: `list_tabs`, `open_tab`, `close_tab`, `navigate`, `reload`, `back`,
 `forward`, `get_page_text`, `get_html`, `screenshot` (PNG, downscaled,
 size-capped), `evaluate_js`, `list_profiles`, `switch_profile`,
 `get_cookies`, `set_cookies`, `activate_tab`, `click`, `type_text`, `scroll`,
@@ -66,7 +71,8 @@ size-capped), `evaluate_js`, `list_profiles`, `switch_profile`,
 `extract_links`, `extract_images`, `extract_tables`, `extract_metadata`,
 `form_fill`, `swipe`, `zoom`, `media_control`, `download_manage`,
 `tab_duplicate`, `selection`, `http_request`, `ssl_info`, `create_profile`,
-`delete_profile`, `rename_profile`, `clone_profile`.
+`delete_profile`, `rename_profile`, `clone_profile`, `userscript_manage`, `element_picker`,
+`named_session`, `screenshot_diff`, `ocr_screenshot`.
 
 Interaction/config tools (`click`, `type_text`, `upload_file`, `press_key`,
 `hover`, `drag`, `select_option`, `set_checked`, `set_attribute`,
@@ -80,7 +86,8 @@ cookies opt-in), `tab_group`,
 `form_fill`, `swipe`, `zoom` changes, `media_control` actions,
 `download_manage` mutations, `tab_duplicate`, `selection` mutations,
 `http_request`, `create_profile`, `delete_profile`, `rename_profile`,
-`clone_profile`) can mutate
+`clone_profile`, `userscript_manage`, `element_picker`,
+`named_session` mutations) can mutate
 pages/profile, so they share the `evaluate_js` opt-in. Storage tools share
 the cookies opt-in (session data). `block_domain` refuses every request to
 the domain/subdomains for the current profile. `translate` sends the page
@@ -245,6 +252,25 @@ Cookie fidelity: `get_cookies` reads the profile's native CookieManager, so it
 includes HttpOnly `name=value` pairs page JS cannot see. Android does not
 expose attributes — domain/path/secure/HttpOnly/SameSite/expiry come back
 `null`, never guessed. `set_cookies` accepts attributes.
+
+Batch-7 notes (honest limits): `userscript_manage` list/install/toggle/delete
+rides the app store; scripts are global across profiles, code is never
+echoed back, install is capped at 500k chars, delete needs `confirm=true`,
+and @grant powers stay grant-gated in the engine. `element_picker` start
+arms tap-to-pick in the tab (highlight box, tap click swallowed so the page
+does not navigate), status polls the picked selector/bounds/tag/text,
+pick resolves x/y immediately; selectors are verified unique in-page
+(#id, unique class, else nth-of-type path). `named_session` saves the
+current profile's http(s) tabs under a name (persisted per profile,
+same-name overwrite), restore opens them additively or with `replace=true`
+closing current normal tabs first; scroll/form state is not saved.
+`screenshot_diff` baselines are in-memory captures downscaled to 360px wide
+(max 8 labels, cleared on MCP stop); compare reports changedPercent plus
+the changed-area bounds at that scale, height mismatches compare the
+overlap and report both heights. `ocr_screenshot` is on-device ML Kit
+bundled Latin recognition in the release build; the F-Droid build ships a
+stub and reports `available:false` honestly (ML Kit is proprietary).
+Background capture limits match `screenshot` (Experimental).
 
 ## Security gates
 
