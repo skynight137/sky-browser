@@ -76,10 +76,30 @@ object McpOcrImpl {
         try {
             ensureInit(context)
             val client = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+            var finished = false
+            fun finish(status: McpOcr.ModelStatus) {
+                if (finished) return
+                finished = true
+                runCatching { client.close() }
+                onResult(status)
+            }
+            // Watchdog (Xi, VSekat): areModulesAvailable never calls
+            // back when Play services is unreachable inside a virtual
+            // space, leaving the card on "Checking…" forever.
+            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                finish(
+                    McpOcr.ModelStatus(
+                        McpOcr.ModelState.ERROR,
+                        "OCR unavailable: Play services could not be " +
+                            "reached in this space/device (status check " +
+                            "timed out). Use OCR in the main Sky app " +
+                            "(outside a virtual space)."
+                    )
+                )
+            }, 8_000)
             ModuleInstall.getClient(context).areModulesAvailable(client)
                 .addOnSuccessListener { response ->
-                    client.close()
-                    onResult(
+                    finish(
                         if (response.areModulesAvailable()) {
                             McpOcr.ModelStatus(
                                 McpOcr.ModelState.AVAILABLE,
@@ -95,8 +115,7 @@ object McpOcrImpl {
                     )
                 }
                 .addOnFailureListener { e ->
-                    client.close()
-                    onResult(
+                    finish(
                         McpOcr.ModelStatus(
                             McpOcr.ModelState.ERROR,
                         "OCR model is not available yet. " +
