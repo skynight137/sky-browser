@@ -389,12 +389,15 @@ private fun McpScopeCard(holder: McpSettingsHolder) {
             if (next.containsAll(allIds)) null else next
         )
     }
+    // Filter ONLY by visible name/group: matching the opaque profile id
+    // made almost every profile "match" a short query (hex ids), so search
+    // looked like mere reordering instead of filtering (Xi v82).
+    val needle = query.trim()
     val visible = profiles
         .filter {
-            query.isBlank() ||
-                it.displayName.contains(query, ignoreCase = true) ||
-                it.groupName.contains(query, ignoreCase = true) ||
-                it.id.contains(query, ignoreCase = true)
+            needle.isEmpty() ||
+                it.displayName.contains(needle, ignoreCase = true) ||
+                it.groupName.contains(needle, ignoreCase = true)
         }
         .sortedWith(
             compareByDescending<BrowserProfile> { it.pinned }
@@ -416,7 +419,8 @@ private fun McpScopeCard(holder: McpSettingsHolder) {
         )
         Spacer(Modifier.height(6.dp))
         Text(
-            "${selected.intersect(allIds).size} of ${profiles.size} profiles in scope",
+            "${selected.intersect(allIds).size} of ${profiles.size} profiles in scope" +
+                if (needle.isNotEmpty()) " · showing ${visible.size}" else "",
             fontSize = 12.sp,
             fontWeight = FontWeight.SemiBold,
             color = MaterialTheme.colorScheme.onSurfaceVariant
