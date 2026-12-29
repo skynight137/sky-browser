@@ -13,8 +13,7 @@ While running, a persistent notification shows with a Stop action.
   applying a new port restarts the server, and a bind conflict stops it
   with a clear toast instead of silently keeping the old port.
 - Auth: `Authorization: Bearer <pairing token>` on every request. The token is
-  generated in Settings (copy button, QR, regenerate). Settings shows it
-  masked (`abcd...wxyz`, first/last 4 only); the full token leaves only
+  generated in Settings (copy button, QR, regenerate). Settings never shows it (not even masked); the token leaves only
   via Copy token / Copy client config / QR pairing. Stored AES-256-GCM
   encrypted under an AndroidKeyStore key.
 - Remote access: use Tailscale (or same LAN). **Never port-forward to the
