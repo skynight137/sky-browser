@@ -44,11 +44,22 @@ object McpOcrImpl {
         try {
             val client = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
             ModuleInstall.getClient(context).areModulesAvailable(client)
-                .addOnSuccessListener {
-                    onProgress("Download requested from Play services…")
-                    modelStatus(context) { st ->
-                        if (st.state == McpOcr.ModelState.AVAILABLE) finish(st)
-                    }
+                .addOnSuccessListener { response ->
+                    client.close()
+                    onResult(
+                        if (response.areModulesAvailable()) {
+                            McpOcr.ModelStatus(
+                                McpOcr.ModelState.AVAILABLE,
+                                "Model available (ML Kit Latin, on-device)."
+                            )
+                        } else {
+                            McpOcr.ModelStatus(
+                                McpOcr.ModelState.NOT_DOWNLOADED,
+                                "Model not downloaded yet. Tap Download OCR model " +
+                                    "(Play services, one-time, needs internet)."
+                            )
+                        }
+                    )
                 }
                 .addOnFailureListener { e ->
                     client.close()
@@ -147,11 +158,10 @@ object McpOcrImpl {
                 .build()
             onProgress("Requesting model from Play services…")
             // Watchdog: Play services sometimes never calls back (Xi:
-            // Download button looked dead). After 25s re-check status and
-            // always surface a visible result.
+            // Download button looked dead). Always surface a result.
             android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
                 if (!finished) {
-                    onProgress("Still waiting for Play services… checking model status")
+                    onProgress("Still waiting for Play services… checking status")
                     modelStatus(context) { st ->
                         finish(
                             if (st.state == McpOcr.ModelState.AVAILABLE) st
@@ -167,21 +177,10 @@ object McpOcrImpl {
                 }
             }, 25_000)
             ModuleInstall.getClient(context).installModules(request)
-                .addOnSuccessListener { response ->
-                    onProgress(
-                        if (response.areModulesAlreadyAvailable()) {
-                            "Model already available"
-                        } else {
-                            "Download requested from Play services…"
-                        }
-                    )
-                    if (response.areModulesAlreadyAvailable()) {
-                        finish(
-                            McpOcr.ModelStatus(
-                                McpOcr.ModelState.AVAILABLE,
-                                "Model available (ML Kit Latin, on-device)."
-                            )
-                        )
+                .addOnSuccessListener {
+                    onProgress("Download requested from Play services…")
+                    modelStatus(context) { st ->
+                        if (st.state == McpOcr.ModelState.AVAILABLE) finish(st)
                     }
                 }
                 .addOnFailureListener { e ->
