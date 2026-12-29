@@ -448,7 +448,8 @@ fun ProfileManagerDialog(
                                                     " · last active " +
                                                         java.text.SimpleDateFormat(
                                                             "MMM d, h:mm a",
-                                                            java.util.Locale.getDefault()
+                                                            androidx.compose.ui.platform.LocalConfiguration
+                                                                .current.locales[0]
                                                         ).format(
                                                             java.util.Date(profile.lastUsedAt)
                                                         )
