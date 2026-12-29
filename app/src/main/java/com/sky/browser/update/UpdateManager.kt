@@ -295,14 +295,17 @@ object UpdateManager {
 
     private fun notifyUpdateAvailableOnce(context: Context, info: UpdateInfo) {
         if (UpdateSettings.lastNotifiedCode() == info.versionCode) return
-        UpdateSettings.recordNotified(info.versionCode)
         val channelLabel = info.source.label.lowercase()
-        postNotification(
+        val posted = postNotification(
             context, NOTIFICATION_ID,
             "Sky Browser update available",
             "${info.versionName} ($channelLabel) is ready. Tap to download & install.",
             mainActivityPendingIntent(context, updateAction = true)
         )
+        // Only mark notified when it actually posted: without the
+        // notification permission the next app open must retry, not
+        // silently swallow this version forever (e2e dev-71).
+        if (posted) UpdateSettings.recordNotified(info.versionCode)
     }
 
     private fun postNotification(
@@ -311,10 +314,13 @@ object UpdateManager {
         title: String,
         text: String,
         tap: PendingIntent
-    ) {
+    ): Boolean {
         val manager =
             context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
-                ?: return
+                ?: return false
+        if (!androidx.core.app.NotificationManagerCompat.from(context)
+                .areNotificationsEnabled()
+        ) return false
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             manager.createNotificationChannel(
                 NotificationChannel(
@@ -330,6 +336,6 @@ object UpdateManager {
             .setContentIntent(tap)
             .setAutoCancel(true)
             .build()
-        runCatching { manager.notify(id, notification) }
+        return runCatching { manager.notify(id, notification) }.isSuccess
     }
 }

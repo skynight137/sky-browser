@@ -18,6 +18,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import android.Manifest
+import android.os.Build
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -43,6 +47,9 @@ fun LazyListScope.updateItems() {
         val source by UpdateSettings.source.collectAsState()
         val checkUpdate by UpdateSettings.checkUpdate.collectAsState()
         val status by UpdateManager.status.collectAsState()
+        val notificationPermission = rememberLauncherForActivityResult(
+            ActivityResultContracts.RequestPermission()
+        ) { }
 
         GlassySettingsCard(
             title = "UPDATES",
@@ -123,6 +130,12 @@ fun LazyListScope.updateItems() {
                     checked = checkUpdate,
                     onCheckedChange = {
                         UpdateSettings.setCheckUpdate(it)
+                        if (it && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                            // The new-version system notification needs it.
+                            notificationPermission.launch(
+                                Manifest.permission.POST_NOTIFICATIONS
+                            )
+                        }
                         UpdateManager.checkAfterSettingsChange(context)
                     }
                 )
