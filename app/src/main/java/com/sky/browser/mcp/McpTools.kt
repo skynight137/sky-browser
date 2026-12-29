@@ -517,7 +517,7 @@ object McpTools {
                     .put("imageBase64", prop("string", "Compare this image instead of capturing the tab."))
                     .put("threshold", prop("integer", "Per-channel noise threshold, default 16."))
                     .put("tabId", tabId)))
-            .put(tool("ocr_screenshot", "OCR the tab capture (or imageBase64) on-device (ML Kit bundled Latin; unavailable in the F-Droid build, reported honestly). Returns recognized text.",
+            .put(tool("ocr_screenshot", "OCR the tab capture (or imageBase64) on-device (ML Kit unbundled Latin via Play services; unavailable in the F-Droid build, reported honestly). Returns recognized text.",
                 JSONObject().put("imageBase64", prop("string", "OCR this image instead of capturing the tab."))
                     .put("maxChars", prop("integer", "Cap, default 50000."))
                     .put("tabId", tabId)))

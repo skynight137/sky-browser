@@ -267,7 +267,9 @@ closing current normal tabs first; scroll/form state is not saved.
 (max 8 labels, cleared on MCP stop); compare reports changedPercent plus
 the changed-area bounds at that scale, height mismatches compare the
 overlap and report both heights. `ocr_screenshot` is on-device ML Kit
-bundled Latin recognition in the release build; the F-Droid build ships a
+unbundled Latin recognition in the release build (model delivered by
+Play services, downloaded once; the bundled variant added +43MB APK
+and was rejected); the F-Droid build ships a
 stub and reports `available:false` honestly (ML Kit is proprietary).
 Background capture limits match `screenshot` (Experimental).
 
