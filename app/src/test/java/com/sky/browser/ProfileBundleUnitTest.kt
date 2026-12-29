@@ -138,4 +138,35 @@ class ProfileBundleUnitTest {
             assertTrue(e.message!!.contains("Not a Sky profile bundle"))
         }
     }
+
+    @Test
+    fun archiveRoundTripTwoProfilesWithCookies() {
+        fun profileJson(name: String, cookie: String) = JSONObject()
+            .put("format", ProfileBundle.FORMAT)
+            .put("profile", JSONObject().put("displayName", name))
+            .put("cookies", org.json.JSONArray().put(
+                JSONObject().put("host", "example.com")
+                    .put("name", "session").put("value", cookie)
+            ))
+        val archive = ProfileBundle.buildArchiveJson(
+            listOf(profileJson("Alpha", "a-secret"), profileJson("Beta", "b-secret"))
+        )
+        val bytes = ProfileBundle.encryptArchive(archive, "archive-pass".toCharArray())
+        assertTrue(ProfileBundle.isArchive(bytes))
+        assertFalse(bytes.toString(Charsets.ISO_8859_1).contains("a-secret"))
+        val restored = ProfileBundle.decryptArchive(bytes, "archive-pass".toCharArray())
+        assertTrue(restored.optBoolean("cookiesIncluded"))
+        val profiles = restored.getJSONArray("profiles")
+        assertEquals(2, profiles.length())
+        assertEquals("Alpha", profiles.getJSONObject(0)
+            .getJSONObject("profile").getString("displayName"))
+        assertEquals("b-secret", profiles.getJSONObject(1)
+            .getJSONArray("cookies").getJSONObject(0).getString("value"))
+        try {
+            ProfileBundle.decryptArchive(bytes, "wrong password".toCharArray())
+            fail("wrong password must fail")
+        } catch (e: ProfileBundle.BundleException) {
+            assertTrue(e.message!!.contains("Wrong bundle password"))
+        }
+    }
 }

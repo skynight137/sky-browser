@@ -43,6 +43,7 @@ import org.json.JSONObject
  */
 object ProfileBundle {
     const val FORMAT = "sky-profile-bundle"
+    const val ARCHIVE_FORMAT = "sky-profiles-archive"
     const val VERSION = 1
     const val MIN_PASSWORD_LENGTH = 8
     private const val KDF_ITERATIONS = 310_000
@@ -376,8 +377,54 @@ object ProfileBundle {
         return SecretKeySpec(keyBytes, "AES")
     }
 
-    /** Encrypts [plainJson] into the `.skyprofile.zip` bundle bytes. */
-    fun encryptBundle(plainJson: ByteArray, password: CharArray): ByteArray {
+    fun encryptBundle(plainJson: ByteArray, password: CharArray): ByteArray =
+        encryptPayload(plainJson, password, FORMAT, "profile.json.enc")
+
+    /** One password-encrypted archive holding many profile bundles. */
+    fun buildArchiveJson(profiles: List<JSONObject>): JSONObject = JSONObject().apply {
+        put("format", ARCHIVE_FORMAT)
+        put("version", VERSION)
+        put("exportedAt", System.currentTimeMillis())
+        put("cookiesIncluded", true)
+        put("profiles", JSONArray().apply { profiles.forEach { put(it) } })
+    }
+
+    fun encryptArchive(archiveJson: JSONObject, password: CharArray): ByteArray =
+        encryptPayload(
+            archiveJson.toString().toByteArray(Charsets.UTF_8),
+            password, ARCHIVE_FORMAT, "profiles.json.enc"
+        )
+
+    fun decryptArchive(bytes: ByteArray, password: CharArray): JSONObject {
+        val root = JSONObject(
+            decryptPayload(bytes, password, ARCHIVE_FORMAT, "profiles.json.enc")
+                .toString(Charsets.UTF_8)
+        )
+        if (root.optString("format") != ARCHIVE_FORMAT) {
+            throw BundleException("Not a Sky profiles archive")
+        }
+        return root
+    }
+
+    /** True when [bytes] is a multi-profile archive (manifest peek). */
+    fun isArchive(bytes: ByteArray): Boolean = runCatching {
+        var format: String? = null
+        ZipInputStream(ByteArrayInputStream(bytes)).use { zip ->
+            var entry = zip.nextEntry
+            while (entry != null) {
+                if (entry.name == "manifest.json") {
+                    format = JSONObject(zip.readBytes().toString(Charsets.UTF_8))
+                        .optString("format")
+                }
+                entry = zip.nextEntry
+            }
+        }
+        format == ARCHIVE_FORMAT
+    }.getOrDefault(false)
+
+    private fun encryptPayload(
+        plainJson: ByteArray, password: CharArray, format: String, payloadName: String
+    ): ByteArray {
         require(password.size >= MIN_PASSWORD_LENGTH) {
             "Bundle password must be at least $MIN_PASSWORD_LENGTH characters"
         }
@@ -390,32 +437,36 @@ object ProfileBundle {
             deriveKey(password, salt, KDF_ITERATIONS),
             GCMParameterSpec(GCM_TAG_BITS, iv)
         )
-        cipher.updateAAD(FORMAT.toByteArray(Charsets.UTF_8))
+        cipher.updateAAD(format.toByteArray(Charsets.UTF_8))
         val encrypted = cipher.doFinal(plainJson)
         val manifest = JSONObject().apply {
-            put("format", FORMAT)
+            put("format", format)
             put("version", VERSION)
             put("kdf", "PBKDF2WithHmacSHA256")
             put("iterations", KDF_ITERATIONS)
             put("salt", android.util.Base64.encodeToString(salt, android.util.Base64.NO_WRAP))
             put("iv", android.util.Base64.encodeToString(iv, android.util.Base64.NO_WRAP))
             put("cipher", "AES-256-GCM")
-            put("payload", "profile.json.enc")
+            put("payload", payloadName)
         }
         val out = ByteArrayOutputStream()
         ZipOutputStream(out).use { zip ->
             zip.putNextEntry(ZipEntry("manifest.json"))
             zip.write(manifest.toString().toByteArray(Charsets.UTF_8))
             zip.closeEntry()
-            zip.putNextEntry(ZipEntry("profile.json.enc"))
+            zip.putNextEntry(ZipEntry(payloadName))
             zip.write(encrypted)
             zip.closeEntry()
         }
         return out.toByteArray()
     }
 
-    /** Decrypts bundle bytes; wrong password fails cleanly. */
-    fun decryptBundle(bundleBytes: ByteArray, password: CharArray): ByteArray {
+    fun decryptBundle(bundleBytes: ByteArray, password: CharArray): ByteArray =
+        decryptPayload(bundleBytes, password, FORMAT, "profile.json.enc")
+
+    private fun decryptPayload(
+        bundleBytes: ByteArray, password: CharArray, format: String, payloadName: String
+    ): ByteArray {
         var manifestJson: String? = null
         var payload: ByteArray? = null
         try {
@@ -425,7 +476,7 @@ object ProfileBundle {
                     val bytes = zip.readBytes()
                     when (entry.name) {
                         "manifest.json" -> manifestJson = bytes.toString(Charsets.UTF_8)
-                        "profile.json.enc" -> payload = bytes
+                        payloadName -> payload = bytes
                     }
                     entry = zip.nextEntry
                 }
@@ -435,7 +486,7 @@ object ProfileBundle {
         }
         val manifest = manifestJson?.let { runCatching { JSONObject(it) }.getOrNull() }
             ?: throw BundleException("Bundle manifest missing — not a Sky profile bundle")
-        if (manifest.optString("format") != FORMAT) {
+        if (manifest.optString("format") != format) {
             throw BundleException("Not a Sky profile bundle")
         }
         val encrypted = payload ?: throw BundleException("Bundle payload missing")
@@ -453,7 +504,7 @@ object ProfileBundle {
                 deriveKey(password, salt, iterations),
                 GCMParameterSpec(GCM_TAG_BITS, iv)
             )
-            cipher.updateAAD(FORMAT.toByteArray(Charsets.UTF_8))
+            cipher.updateAAD(format.toByteArray(Charsets.UTF_8))
             cipher.doFinal(encrypted)
         } catch (e: Exception) {
             throw BundleException("Wrong bundle password or corrupt bundle")

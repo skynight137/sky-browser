@@ -189,7 +189,10 @@ tabs only with `includeTabs=true`, active tab kept).
 `export_profile`/`import_profile` move settings/bookmarks/history/
 tabs/shortcuts/blocked domains as JSON; cookies, fingerprint seed,
 device-auth lock and proxy credentials are never exported, and import
-always creates a new profile. `export_profile_bundle`/
+always creates a new profile. `import_profile_bundle` also accepts a
+`.skyprofiles.zip` multi-profile archive: `profileNames`/`profileIndices`
+select entries, `overwrite=true` replaces same-name profiles (else new);
+the app UI shows the same picker after the password. `export_profile_bundle`/
 `import_profile_bundle` move the same data **plus cookies** (and site
 exceptions, force-selection overrides, visited hosts, fingerprint
 seed, proxy) as a password-encrypted `.skyprofile.zip` in app
@@ -351,8 +354,12 @@ range), `delete_downloads` / `retry_downloads` (`ids`; retry
 re-queues through the download manager), `block_domains` /
 `unblock_domains` (`domains`), `userscripts_enable` /
 `userscripts_disable` / `userscripts_delete` (`ids`),
-`export_profiles` (`profileIds`, default current; one JSON file per
-profile in Downloads, cookies never included), `clear_site_data`
+`delete_profiles` (`profileIds`; current/default/locked/last-remaining
+skipped + reported, data erased), `export_profiles` (`profileIds` +
+`password`, default current; ONE password-encrypted
+`.skyprofiles.zip` archive in Downloads holding every selected
+profile's bundle **including cookies** — no settings-only JSON path),
+`clear_site_data`
 (`domains`; cookies + site storage). Destructive actions require
 `confirm=true`. The same bulk operations exist in the app UI via
 long-press selection mode with an action bar (tabs, bookmarks,

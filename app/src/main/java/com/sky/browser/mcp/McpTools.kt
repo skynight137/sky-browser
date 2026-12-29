@@ -387,7 +387,7 @@ object McpTools {
             .put(tool("export_profile_bundle", "Export CURRENT profile as password-encrypted .skyprofile.zip bundle INCLUDING cookies (settings, bookmarks, history, tabs, shortcuts, site exceptions, visited hosts) to app Downloads. Requires evaluate_js AND cookies opt-ins.",
                 JSONObject().put("password", prop("string", "Bundle password, min 8 characters."))
                     .put("filename", prop("string", "Bundle file name (sanitized, .skyprofile.zip)."))))
-            .put(tool("import_profile_bundle", "Import a .skyprofile.zip bundle from app Downloads as a NEW profile, restoring cookies into its jar; current profile untouched, imported profile starts unlocked. Requires evaluate_js AND cookies opt-ins.",
+            .put(tool("import_profile_bundle", "Import a .skyprofile.zip bundle or .skyprofiles.zip multi-profile archive from app Downloads, restoring cookies; optional profileNames/profileIndices select entries, overwrite=true replaces same-name profiles (else new). Requires evaluate_js AND cookies opt-ins.",
                 JSONObject().put("password", prop("string", "Bundle password."))
                     .put("filename", prop("string", "Bundle file name in app Downloads."))))
             .put(tool("tab_group", "Tab groups (MCP-managed, persisted per profile): action=list|create|add|remove|rename|delete|activate. Requires the evaluate_js opt-in.",
@@ -521,7 +521,7 @@ object McpTools {
                 JSONObject().put("imageBase64", prop("string", "OCR this image instead of capturing the tab."))
                     .put("maxChars", prop("integer", "Cap, default 50000."))
                     .put("tabId", tabId)))
-            .put(tool("bulk_action", "Bulk actions with array parameters, scoped to the current profile: action=close_tabs (tabIds), close_other_tabs (keepTabId), move_tabs_to_profile (tabIds+targetProfileId), delete_bookmarks/move_bookmarks (ids, folderName), delete_history (ids|domains|fromMs/toMs), delete_downloads/retry_downloads (ids), block_domains/unblock_domains (domains), userscripts_enable/disable/delete (ids), export_profiles (profileIds, files in Downloads, no cookies), clear_site_data (domains: cookies+site storage). Destructive actions require confirm=true. Requires the evaluate_js opt-in.",
+            .put(tool("bulk_action", "Bulk actions with array parameters, scoped to the current profile: action=close_tabs (tabIds), close_other_tabs (keepTabId), move_tabs_to_profile (tabIds+targetProfileId), delete_bookmarks/move_bookmarks (ids, folderName), delete_history (ids|domains|fromMs/toMs), delete_downloads/retry_downloads (ids), block_domains/unblock_domains (domains), userscripts_enable/disable/delete (ids), delete_profiles (profileIds, confirm=true, guards current/default/last), export_profiles (profileIds+password, ONE encrypted .skyprofiles.zip archive in Downloads INCLUDING cookies), clear_site_data (domains: cookies+site storage). Destructive actions require confirm=true. Requires the evaluate_js opt-in.",
                 JSONObject().put("action", prop("string", "Bulk action name."))
                     .put("tabIds", JSONObject().put("type","array").put("description","Tab ids."))
                     .put("keepTabId", prop("string", "Tab to keep for close_other_tabs (default active)."))
@@ -5192,35 +5192,67 @@ object McpTools {
         val tabId = resolveTabId(JSONObject())
         val webView = awaitWebView(tabId)
             ?: throw McpToolException("Tab WebView is not loaded." + backgroundNote())
+        val requested = args.optString("filename")
         val filename = McpBatch5.sanitizeFilename(
-            args.optString("filename"), "sky-profile", ".skyprofile.zip"
+            requested, "sky-profile",
+            if (requested.endsWith(".skyprofiles.zip")) ".skyprofiles.zip"
+            else ".skyprofile.zip"
         )
         val file = java.io.File(downloadsDir(webView), filename)
         if (!file.exists()) throw McpToolException("Bundle file not found: $filename")
         if (file.length() > 25_000_000) {
             throw McpToolException("Bundle file too large (cap 25MB).")
         }
-        val result = try {
+        val bytes = file.readBytes()
+        val results = try {
             runBlocking {
-                viewModel().importProfileBundleBytes(
-                    file.readBytes(), password.toCharArray()
+                val vm = viewModel()
+                val entries = vm.peekImportEntries(bytes, password.toCharArray())
+                val names = args.optJSONArray("profileNames")?.let { arr ->
+                    (0 until arr.length()).map { arr.optString(it) }.toSet()
+                }
+                val indexArgs = args.optJSONArray("profileIndices")?.let { arr ->
+                    (0 until arr.length()).map { arr.optInt(it) }.toSet()
+                }
+                val indices = entries.filter { entry ->
+                    (names == null || entry.displayName in names) &&
+                        (indexArgs == null || entry.index in indexArgs)
+                }.map { it.index }.toSet()
+                if (indices.isEmpty()) {
+                    throw McpToolException("No archive profiles selected")
+                }
+                vm.importArchiveEntries(
+                    bytes, password.toCharArray(), indices,
+                    overwrite = args.optBoolean("overwrite", false)
                 )
             }
         } catch (e: com.sky.browser.data.ProfileBundle.BundleException) {
             throw McpToolException(e.message ?: "Bundle import failed")
         }
+        val first = results.first()
         return jsonResult(JSONObject()
-            .put("profileId", result.profileId)
-            .put("displayName", result.displayName)
-            .put("bookmarksAdded", result.bookmarks)
-            .put("historyAdded", result.history)
-            .put("tabsAdded", result.tabs)
-            .put("shortcutsAdded", result.shortcuts)
-            .put("cookiesRestored", result.cookiesRestored)
-            .put("note", "Imported as a NEW profile; current profile untouched. " +
-                "Cookies restored host-only Path=/ with synthesized 1-year " +
-                "expiry; HttpOnly/SameSite/domain attributes are not exposed " +
-                "by Android and were not restored. Profile starts unlocked."))
+            .put("profileId", first.profileId)
+            .put("displayName", first.displayName)
+            .put("profilesImported", results.size)
+            .put("imported", JSONArray().apply {
+                results.forEach { r ->
+                    put(JSONObject().put("profileId", r.profileId)
+                        .put("displayName", r.displayName)
+                        .put("bookmarksAdded", r.bookmarks)
+                        .put("historyAdded", r.history)
+                        .put("tabsAdded", r.tabs)
+                        .put("shortcutsAdded", r.shortcuts)
+                        .put("cookiesRestored", r.cookiesRestored))
+                }
+            })
+            .put("bookmarksAdded", results.sumOf { it.bookmarks })
+            .put("historyAdded", results.sumOf { it.history })
+            .put("tabsAdded", results.sumOf { it.tabs })
+            .put("shortcutsAdded", results.sumOf { it.shortcuts })
+            .put("cookiesRestored", results.sumOf { it.cookiesRestored })
+            .put("note", "Cookies restored host-only Path=/ with synthesized " +
+                "1-year expiry; attributes not exposed by Android were not " +
+                "restored. Profiles start unlocked."))
     }
 
     private fun tabGroup(args: JSONObject): JSONObject {
@@ -6700,29 +6732,49 @@ object McpTools {
                 result(scripts.size, JSONObject()
                     .put("names", JSONArray(scripts.map { it.name })))
             }
+            "delete_profiles" -> {
+                requireConfirm()
+                val ids = strArray("profileIds")
+                if (ids.isEmpty()) {
+                    throw McpToolException("profileIds array is required")
+                }
+                ids.forEach { scopedProfile(it) }
+                val r = runBlocking { viewModel().bulkDeleteProfiles(ids) }
+                result(r.deleted.size, JSONObject()
+                    .put("deleted", JSONArray(r.deleted))
+                    .put("skipped", JSONArray(r.skipped))
+                    .put("note", "Current/default/locked/last-remaining " +
+                        "profiles are skipped; deleted data is erased."))
+            }
             "export_profiles" -> {
+                requireCookiesOptIn()
+                val password = args.optString("password")
+                if (password.length < com.sky.browser.data.ProfileBundle.MIN_PASSWORD_LENGTH) {
+                    throw McpToolException("password must be at least 8 characters")
+                }
                 val ids = strArray("profileIds")
                     .ifEmpty { listOf(profileId) }
                 ids.forEach { scopedProfile(it) }
                 val tabId = resolveTabId(JSONObject())
                 val webView = awaitWebView(tabId)
                     ?: throw McpToolException("Tab WebView is not loaded." + backgroundNote())
-                val dir = downloadsDir(webView)
-                val files = JSONArray()
-                for (id in ids) {
-                    val export = profileExportJson(id)
-                    val name = vm.profiles.value.first { it.id == id }.displayName
-                    val filename = McpBatch5.sanitizeFilename(
-                        "sky-profile-${name.lowercase()}", "sky-profile-export", ".json"
-                    )
-                    val file = java.io.File(dir, filename)
-                    file.writeText(export.toString(2))
-                    files.put(JSONObject().put("profileId", id)
-                        .put("filename", file.name).put("path", file.absolutePath)
-                        .put("sizeBytes", file.length()))
+                val archive = runBlocking {
+                    viewModel().exportProfilesArchiveBytes(ids, password.toCharArray())
                 }
-                result(ids.size, JSONObject().put("files", files)
-                    .put("cookiesIncluded", false))
+                val filename = McpBatch5.sanitizeFilename(
+                    args.optString("filename"),
+                    "sky-profiles-${archive.exported}", ".skyprofiles.zip"
+                )
+                val file = java.io.File(downloadsDir(webView), filename)
+                file.writeBytes(archive.bytes)
+                result(archive.exported, JSONObject()
+                    .put("filename", file.name).put("path", file.absolutePath)
+                    .put("sizeBytes", file.length())
+                    .put("profilesExported", archive.exported)
+                    .put("skippedLocked", archive.skippedLocked)
+                    .put("cookiesIncluded", true)
+                    .put("note", "ONE password-encrypted archive incl. cookies " +
+                        "for every exported profile."))
             }
             "clear_site_data" -> {
                 requireConfirm()

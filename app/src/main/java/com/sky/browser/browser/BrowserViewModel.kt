@@ -1201,6 +1201,43 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     }
 
 
+    data class BulkDeleteResult(
+        val deleted: List<String>, val skipped: List<String>
+    )
+
+    /**
+     * Bulk delete profiles (Xi). Guards: current, default, locked and
+     * the last remaining profile are skipped + reported, never deleted.
+     * Rows + WebView storage are wiped per profile.
+     */
+    suspend fun bulkDeleteProfiles(profileIds: List<String>): BulkDeleteResult {
+        val deleted = mutableListOf<String>()
+        val skipped = mutableListOf<String>()
+        for (profileId in profileIds.distinct()) {
+            val profile = repository.getProfile(profileId)
+            val remaining = profiles.value.size - deleted.size
+            when {
+                profile == null -> skipped += profileId
+                profileId == _currentProfileId.value ||
+                    profileId == WebViewProfileManager.DEFAULT_PROFILE_ID ||
+                    profileId == WebViewProfileManager.PRIVATE_PROFILE_ID ||
+                    isProfileLocked(profileId) || remaining <= 1 ->
+                    skipped += profile.displayName
+                else -> {
+                    unlockedProfileIds.remove(profileId)
+                    _recentlyClosedTabs.update { list ->
+                        list.filterNot { it.profileId == profileId }
+                    }
+                    repository.deleteProfile(profileId)
+                    delay(600)
+                    WebViewProfileManager.deleteProfile(context, profileId)
+                    deleted += profile.displayName
+                }
+            }
+        }
+        return BulkDeleteResult(deleted, skipped)
+    }
+
     data class ProfileBundleImportResult(
         val profileId: String,
         val displayName: String,
@@ -1217,10 +1254,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
      * the Android cookie-attribute limits). Caller gates locked
      * profiles; private session can never be exported.
      */
-    suspend fun exportProfileBundleBytes(
-        profileId: String,
-        password: CharArray
-    ): ByteArray {
+    suspend fun profileJsonFor(profileId: String): org.json.JSONObject {
         require(profileId != WebViewProfileManager.PRIVATE_PROFILE_ID) {
             "Private session cannot be exported"
         }
@@ -1245,10 +1279,17 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 WebViewProfileManager.cookieManagerForCreating(context, profileId), hosts
             )
         }
-        val json = com.sky.browser.data.ProfileBundle.buildProfileJson(
+        return com.sky.browser.data.ProfileBundle.buildProfileJson(
             profile, bookmarks, history, tabs, shortcuts,
             exceptions, overrides, visitedHosts, cookies
         )
+    }
+
+    suspend fun exportProfileBundleBytes(
+        profileId: String,
+        password: CharArray
+    ): ByteArray {
+        val json = profileJsonFor(profileId)
         return withContext(Dispatchers.IO) {
             com.sky.browser.data.ProfileBundle.encryptBundle(
                 json.toString().toByteArray(Charsets.UTF_8), password
@@ -1256,67 +1297,45 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    data class BulkArchiveResult(val bytes: ByteArray, val exported: Int, val skippedLocked: Int)
+
     /**
-     * Bulk plain-JSON profile export (Xi bulk batch): one file per
-     * profile in public Downloads, cookies never included (bundle
-     * export is the cookie path). Locked profiles are skipped and
-     * reported, never exported silently.
+     * Bulk export (Xi): ONE password-encrypted archive holding every
+     * selected profile's bundle INCLUDING cookies — no separate
+     * settings-only JSON path. Locked profiles are skipped + reported.
      */
-    fun bulkExportProfiles(
+    suspend fun exportProfilesArchiveBytes(
         profileIds: List<String>,
-        onResult: (Int, String?) -> Unit
+        password: CharArray
+    ): BulkArchiveResult {
+        val jsons = mutableListOf<org.json.JSONObject>()
+        var skippedLocked = 0
+        for (profileId in profileIds.distinct()) {
+            if (profileId == WebViewProfileManager.PRIVATE_PROFILE_ID) continue
+            if (isProfileLocked(profileId)) { skippedLocked++; continue }
+            jsons += profileJsonFor(profileId)
+        }
+        require(jsons.isNotEmpty()) {
+            if (skippedLocked > 0) "No profiles exported: $skippedLocked locked profile(s) skipped"
+            else "No profiles selected"
+        }
+        val archive = com.sky.browser.data.ProfileBundle.buildArchiveJson(jsons)
+        val bytes = withContext(Dispatchers.IO) {
+            com.sky.browser.data.ProfileBundle.encryptArchive(archive, password)
+        }
+        return BulkArchiveResult(bytes, jsons.size, skippedLocked)
+    }
+
+    fun bulkExportProfilesArchive(
+        profileIds: List<String>,
+        password: CharArray,
+        onResult: (BulkArchiveResult?, String?) -> Unit
     ) {
         viewModelScope.launch {
-            var exported = 0
-            var skippedLocked = 0
-            val failure = runCatching {
-                for (profileId in profileIds.distinct()) {
-                    if (profileId == WebViewProfileManager.PRIVATE_PROFILE_ID) continue
-                    if (isProfileLocked(profileId)) {
-                        skippedLocked++
-                        continue
-                    }
-                    val profile = repository.getProfile(profileId) ?: continue
-                    val json = com.sky.browser.data.ProfileBundle.buildProfileJson(
-                        profile = profile,
-                        bookmarks = repository.getBookmarks(profileId).first(),
-                        history = repository.getHistory(profileId).first(),
-                        tabs = repository.getTabsForProfile(profileId).first(),
-                        shortcuts = repository.getCustomShortcuts(profileId).first(),
-                        siteExceptions = repository.exceptions.first()
-                            .filter { it.profileId == profileId },
-                        forceTextSelectionOverrides =
-                            repository.forceTextSelectionOverrides.first()
-                                .filter { it.profileId == profileId },
-                        visitedHosts = emptyList(),
-                        cookies = emptyList()
-                    )
-                    json.put("format", "sky-profile-export")
-                    json.put("cookiesIncluded", false)
-                    val safeName = profile.displayName
-                        .replace(Regex("[^A-Za-z0-9_-]"), "_")
-                        .ifBlank { "profile" }
-                    val written = withContext(Dispatchers.IO) {
-                        writeToPublicDownloads(
-                            json.toString(2).toByteArray(Charsets.UTF_8),
-                            "sky-profile-$safeName.json",
-                            "application/json"
-                        )
-                    }
-                    if (written != null) exported++
-                }
-            }.exceptionOrNull()
-            when {
-                failure != null -> onResult(exported, "Export failed: ${failure.message}")
-                exported == 0 && skippedLocked > 0 -> onResult(
-                    0, "No profiles exported: $skippedLocked locked profile(s) skipped"
-                )
-                skippedLocked > 0 -> onResult(
-                    exported,
-                    "Exported $exported profile(s); $skippedLocked locked skipped"
-                )
-                else -> onResult(exported, null)
-            }
+            runCatching { exportProfilesArchiveBytes(profileIds, password) }
+                .onSuccess { onResult(it, null) }
+                .onFailure { onResult(null, it.message ?: "Export failed") }
+            password.fill('\u0000')
         }
     }
 
@@ -1354,10 +1373,86 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             com.sky.browser.data.ProfileBundle.decryptBundle(bundleBytes, password)
         }
         val root = org.json.JSONObject(plain.toString(Charsets.UTF_8))
+        return importProfileJsonRoot(root, overwrite = false)
+    }
+
+    data class ArchiveEntryInfo(val index: Int, val displayName: String, val cookies: Int)
+
+    /** Decrypts single bundle or archive and lists importable profiles. */
+    suspend fun peekImportEntries(
+        bytes: ByteArray,
+        password: CharArray
+    ): List<ArchiveEntryInfo> {
+        val roots = decryptImportRoots(bytes, password)
+        return roots.mapIndexed { i, root ->
+            ArchiveEntryInfo(
+                index = i,
+                displayName = root.optJSONObject("profile")
+                    ?.optString("displayName", "Imported")?.ifBlank { "Imported" }
+                    ?: "Imported",
+                cookies = root.optJSONArray("cookies")?.length() ?: 0
+            )
+        }
+    }
+
+    private suspend fun decryptImportRoots(
+        bytes: ByteArray,
+        password: CharArray
+    ): List<org.json.JSONObject> = withContext(Dispatchers.IO) {
+        if (com.sky.browser.data.ProfileBundle.isArchive(bytes)) {
+            val archive = com.sky.browser.data.ProfileBundle.decryptArchive(bytes, password)
+            val arr = archive.optJSONArray("profiles")
+                ?: throw com.sky.browser.data.ProfileBundle.BundleException(
+                    "Archive has no profiles"
+                )
+            (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }
+        } else {
+            val plain = com.sky.browser.data.ProfileBundle.decryptBundle(bytes, password)
+            listOf(org.json.JSONObject(plain.toString(Charsets.UTF_8)))
+        }
+    }
+
+    /**
+     * Imports selected archive entries. overwrite=true deletes an
+     * existing same-name profile first (never current/default/locked;
+     * those import as new and are reported in the name suffix flow).
+     */
+    suspend fun importArchiveEntries(
+        bytes: ByteArray,
+        password: CharArray,
+        indices: Set<Int>,
+        overwrite: Boolean
+    ): List<ProfileBundleImportResult> {
+        val roots = decryptImportRoots(bytes, password)
+        val results = mutableListOf<ProfileBundleImportResult>()
+        roots.forEachIndexed { i, root ->
+            if (i in indices) results += importProfileJsonRoot(root, overwrite)
+        }
+        return results
+    }
+
+    suspend fun importProfileJsonRoot(
+        root: org.json.JSONObject,
+        overwrite: Boolean
+    ): ProfileBundleImportResult {
         val p = root.optJSONObject("profile") ?: org.json.JSONObject()
+        val displayName = p.optString("displayName", "Imported").take(80)
+            .ifBlank { "Imported" }
+        if (overwrite) {
+            val existing = profiles.value.firstOrNull {
+                it.displayName.equals(displayName, ignoreCase = true) &&
+                    it.id != _currentProfileId.value &&
+                    it.id != WebViewProfileManager.DEFAULT_PROFILE_ID &&
+                    !isProfileLocked(it.id)
+            }
+            if (existing != null) {
+                repository.deleteProfile(existing.id)
+                delay(600)
+                WebViewProfileManager.deleteProfile(context, existing.id)
+            }
+        }
         val created = repository.createProfile(
-            displayName = p.optString("displayName", "Imported").take(80)
-                .ifBlank { "Imported" },
+            displayName = displayName,
             iconName = p.optString("iconName", "person"),
             colorHex = p.optString("colorHex", "#3B82F6"),
             fingerprintPreset = p.optString("fingerprintPreset", "DEFAULT"),
@@ -1397,6 +1492,10 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             shortcuts = parsed.shortcuts.size,
             cookiesRestored = restored
         )
+    }
+
+    fun viewModelScopeLaunch(block: suspend () -> Unit) {
+        viewModelScope.launch { block() }
     }
 
     fun importProfileBundle(

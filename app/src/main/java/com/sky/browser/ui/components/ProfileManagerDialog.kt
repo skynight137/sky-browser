@@ -58,13 +58,17 @@ fun ProfileManagerDialog(
     /** Password-encrypted bundle export incl. cookies; result bytes or error. */
     onExportProfileBundle: (String, CharArray, (ByteArray?, String?) -> Unit) -> Unit =
         { _, _, result -> result(null, "Export unavailable") },
-    /** Bundle import as a NEW profile; result display name or error. */
-    onImportProfileBundle: (ByteArray, CharArray, (String?, String?) -> Unit) -> Unit =
+    /** Peek importable profiles (single bundle or archive): index+name list. */
+    onPeekImport: (ByteArray, CharArray, (List<Pair<Int, String>>?, String?) -> Unit) -> Unit =
         { _, _, result -> result(null, "Import unavailable") },
+    /** Import selected entries; overwrite same-name when true. Result message. */
+    onImportArchive: (ByteArray, CharArray, Set<Int>, Boolean, (String?, String?) -> Unit) -> Unit =
+        { _, _, _, _, result -> result(null, "Import unavailable") },
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
     tabCounts: Map<String, Int> = emptyMap(),
-    onBulkExportProfiles: ((List<BrowserProfile>) -> Unit)? = null
+    onBulkExportProfiles: ((List<BrowserProfile>, CharArray, (ByteArray?, Int, String?) -> Unit) -> Unit)? = null,
+    onBulkDeleteProfiles: ((List<BrowserProfile>, (String?, String?) -> Unit) -> Unit)? = null
 ) {
     var showCreateDialog by remember { mutableStateOf(false) }
     var profileQuery by remember { mutableStateOf("") }
@@ -96,11 +100,14 @@ fun ProfileManagerDialog(
     var profileToEditFingerprint by remember { mutableStateOf<BrowserProfile?>(null) }
     var profileToDelete by remember { mutableStateOf<BrowserProfile?>(null) }
     var profileToExport by remember { mutableStateOf<BrowserProfile?>(null) }
+    var bulkExportSelection by remember { mutableStateOf<List<BrowserProfile>?>(null) }
+    var bulkDeleteSelection by remember { mutableStateOf<List<BrowserProfile>?>(null) }
     var pendingImportBytes by remember { mutableStateOf<ByteArray?>(null) }
     var bundleBusy by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val ioScope = rememberCoroutineScope()
     var pendingExportBytes by remember { mutableStateOf<ByteArray?>(null) }
+    var pendingExportLabel by remember { mutableStateOf<String?>(null) }
     val bundleExportLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/zip")
     ) { uri ->
@@ -118,7 +125,7 @@ fun ProfileManagerDialog(
                 Toast.makeText(
                     context,
                     result.fold(
-                        { "Profile bundle exported (cookies included, password-encrypted)" },
+                        { pendingExportLabel ?: "Profile bundle exported (cookies included, password-encrypted)" },
                         { "Export failed: ${it.message}" }
                     ),
                     Toast.LENGTH_LONG
@@ -284,8 +291,14 @@ fun ProfileManagerDialog(
                 actions = listOfNotNull(
                     onBulkExportProfiles?.let { export ->
                         "Export" to {
-                            export(profiles.filter { it.id in selectedIds })
-                            selectedIds = emptySet()
+                            bulkExportSelection =
+                                profiles.filter { it.id in selectedIds }
+                        }
+                    },
+                    onBulkDeleteProfiles?.let {
+                        "Delete" to {
+                            bulkDeleteSelection =
+                                profiles.filter { p -> p.id in selectedIds }
                         }
                     },
                     "Pin" to {
@@ -628,50 +641,227 @@ fun ProfileManagerDialog(
         )
     }
 
-    // Import bundle password dialog
-    pendingImportBytes?.let { bytes ->
-        var password by remember(bytes.size) { mutableStateOf("") }
+
+
+    // Bulk delete confirm: count + names, guards explained.
+    bulkDeleteSelection?.let { selection ->
         AlertDialog(
-            onDismissRequest = { if (!bundleBusy) pendingImportBytes = null },
-            title = { Text("Import profile bundle?") },
+            onDismissRequest = { if (!bundleBusy) bulkDeleteSelection = null },
+            title = { Text("Delete ${selection.size} profile(s)?") },
+            text = {
+                Text(
+                    selection.joinToString(", ") { it.displayName } +
+                        "\n\nAll data and cookies of these profiles are erased. " +
+                        "Current, default, locked and the last remaining profile " +
+                        "are skipped and reported.",
+                    fontSize = 13.sp
+                )
+            },
+            confirmButton = {
+                Button(
+                    enabled = !bundleBusy,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error
+                    ),
+                    onClick = {
+                        val delete = onBulkDeleteProfiles
+                        if (delete == null) {
+                            bulkDeleteSelection = null
+                        } else {
+                            bundleBusy = true
+                            delete(selection) { message, error ->
+                                bundleBusy = false
+                                bulkDeleteSelection = null
+                                selectedIds = emptySet()
+                                Toast.makeText(
+                                    context,
+                                    message ?: "Delete failed: $error",
+                                    Toast.LENGTH_LONG
+                                ).show()
+                            }
+                        }
+                    }
+                ) { Text(if (bundleBusy) "Deleting…" else "Delete") }
+            },
+            dismissButton = {
+                TextButton(onClick = { bulkDeleteSelection = null }, enabled = !bundleBusy) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
+    // Bulk export: ONE encrypted archive incl. cookies (Xi), password once.
+    bulkExportSelection?.let { selection ->
+        var password by remember(selection.map { it.id }) { mutableStateOf("") }
+        var confirm by remember(selection.map { it.id }) { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { if (!bundleBusy) bulkExportSelection = null },
+            title = { Text("Export ${selection.size} profile(s)?") },
             text = {
                 Column {
                     Text(
-                        "Imports as a NEW profile with its cookies; your current " +
-                            "profile is untouched. The imported profile starts " +
-                            "unlocked — re-enable device auth in its settings if needed.",
+                        "Creates ONE password-encrypted .skyprofiles.zip archive " +
+                            "with every selected profile's settings, bookmarks, " +
+                            "history, tabs, shortcuts and cookies (login sessions). " +
+                            "Locked profiles are skipped and reported.",
                         fontSize = 13.sp
                     )
                     Spacer(modifier = Modifier.height(12.dp))
                     OutlinedTextField(
                         value = password, onValueChange = { password = it },
-                        label = { Text("Bundle password") },
+                        label = { Text("Archive password (min 8 characters)") },
                         visualTransformation = PasswordVisualTransformation(),
                         singleLine = true,
-                        modifier = Modifier.fillMaxWidth().testTag("bundle_import_password")
+                        modifier = Modifier.fillMaxWidth().testTag("bulk_export_password")
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = confirm, onValueChange = { confirm = it },
+                        label = { Text("Confirm password") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("bulk_export_confirm")
                     )
                 }
             },
             confirmButton = {
                 Button(
-                    enabled = !bundleBusy && password.isNotEmpty(),
+                    enabled = !bundleBusy && password.length >= 8 && password == confirm,
                     onClick = {
-                        bundleBusy = true
-                        onImportProfileBundle(bytes, password.toCharArray()) { name, error ->
-                            bundleBusy = false
-                            pendingImportBytes = null
-                            Toast.makeText(
-                                context,
-                                if (name != null) {
-                                    "Imported profile '$name' with cookies"
+                        val export = onBulkExportProfiles
+                        if (export == null) {
+                            bulkExportSelection = null
+                        } else {
+                            bundleBusy = true
+                            export(selection, password.toCharArray()) { bytes, count, error ->
+                                bundleBusy = false
+                                bulkExportSelection = null
+                                selectedIds = emptySet()
+                                if (bytes != null) {
+                                    pendingExportBytes = bytes
+                                    pendingExportLabel =
+                                        "Exported $count profile(s) incl. cookies"
+                                    bundleExportLauncher.launch(
+                                        "sky-profiles-$count.skyprofiles.zip"
+                                    )
                                 } else {
-                                    "Import failed: $error"
-                                },
-                                Toast.LENGTH_LONG
-                            ).show()
+                                    Toast.makeText(
+                                        context, "Export failed: $error",
+                                        Toast.LENGTH_LONG
+                                    ).show()
+                                }
+                            }
                         }
                     }
-                ) { Text(if (bundleBusy) "Importing…" else "Import bundle") }
+                ) { Text(if (bundleBusy) "Exporting…" else "Export archive") }
+            },
+            dismissButton = {
+                TextButton(onClick = { bulkExportSelection = null }, enabled = !bundleBusy) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
+    // Import bundle/archive: password, then pick profiles + overwrite/new.
+    pendingImportBytes?.let { bytes ->
+        var password by remember(bytes.size) { mutableStateOf("") }
+        var entries by remember(bytes.size) {
+            mutableStateOf<List<Pair<Int, String>>?>(null)
+        }
+        var chosen by remember(bytes.size) { mutableStateOf<Set<Int>>(emptySet()) }
+        var overwrite by remember(bytes.size) { mutableStateOf(false) }
+        AlertDialog(
+            onDismissRequest = { if (!bundleBusy) pendingImportBytes = null },
+            title = { Text("Import profile bundle?") },
+            text = {
+                Column {
+                    val list = entries
+                    if (list == null) {
+                        Text(
+                            "Enter the bundle/archive password. Profiles import " +
+                                "with their cookies; you then pick which ones and " +
+                                "whether same-name profiles are overwritten.",
+                            fontSize = 13.sp
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        OutlinedTextField(
+                            value = password, onValueChange = { password = it },
+                            label = { Text("Bundle password") },
+                            visualTransformation = PasswordVisualTransformation(),
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                                .testTag("bundle_import_password")
+                        )
+                    } else {
+                        Text(
+                            "${list.size} profile(s) in file, cookies included. " +
+                                "Imported profiles start unlocked.",
+                            fontSize = 13.sp
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        list.forEach { (index, name) ->
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Checkbox(
+                                    checked = index in chosen,
+                                    onCheckedChange = {
+                                        chosen = if (it) chosen + index else chosen - index
+                                    }
+                                )
+                                Text(name, fontSize = 14.sp)
+                            }
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Switch(checked = overwrite, onCheckedChange = { overwrite = it })
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                "Overwrite same-name profile (else import as new)",
+                                fontSize = 13.sp
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                if (entries == null) {
+                    Button(
+                        enabled = !bundleBusy && password.isNotEmpty(),
+                        onClick = {
+                            bundleBusy = true
+                            onPeekImport(bytes, password.toCharArray()) { list, error ->
+                                bundleBusy = false
+                                if (list != null) {
+                                    entries = list
+                                    chosen = list.map { it.first }.toSet()
+                                } else {
+                                    Toast.makeText(
+                                        context, "Import failed: $error",
+                                        Toast.LENGTH_LONG
+                                    ).show()
+                                }
+                            }
+                        }
+                    ) { Text(if (bundleBusy) "Opening…" else "Open") }
+                } else {
+                    Button(
+                        enabled = !bundleBusy && chosen.isNotEmpty(),
+                        onClick = {
+                            bundleBusy = true
+                            onImportArchive(
+                                bytes, password.toCharArray(), chosen, overwrite
+                            ) { message, error ->
+                                bundleBusy = false
+                                pendingImportBytes = null
+                                Toast.makeText(
+                                    context,
+                                    message ?: "Import failed: $error",
+                                    Toast.LENGTH_LONG
+                                ).show()
+                            }
+                        }
+                    ) { Text(if (bundleBusy) "Importing…" else "Import selected") }
+                }
             },
             dismissButton = {
                 TextButton(onClick = { pendingImportBytes = null }, enabled = !bundleBusy) {
