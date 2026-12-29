@@ -66,8 +66,10 @@ object McpOcrImpl {
                     onResult(
                         McpOcr.ModelStatus(
                             McpOcr.ModelState.ERROR,
-                            "Could not check OCR model: ${e.message}. " +
-                                "Play services may be missing or disabled on this device."
+"OCR model is not available in this space/device yet: " +
+                                "Play services could not be reached here. " +
+                                "Try Download again with internet, or use OCR in " +
+                                "the main Sky app (outside a virtual space)."
                         )
                     )
                 }
@@ -75,7 +77,10 @@ object McpOcrImpl {
             onResult(
                 McpOcr.ModelStatus(
                     McpOcr.ModelState.ERROR,
-                    "OCR unavailable: ${t.message}. Play services may be missing."
+                    "OCR model is not available in this space/device yet: " +
+                        "Play services could not be reached here. Try Download " +
+                        "again with internet, or use OCR in the main Sky app " +
+                        "(outside a virtual space)."
                 )
             )
         }
@@ -88,6 +93,13 @@ object McpOcrImpl {
     ) {
         try {
             val client = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+            var finished = false
+            fun finish(status: McpOcr.ModelStatus) {
+                if (finished) return
+                finished = true
+                runCatching { client.close() }
+                onResult(status)
+            }
             val listener = object : InstallStatusListener {
                 override fun onInstallStatusUpdated(update: ModuleInstallStatusUpdate) {
                     val progress = update.progressInfo
@@ -111,8 +123,7 @@ object McpOcrImpl {
                         ModuleInstallStatusUpdate.InstallState.STATE_INSTALLING ->
                             onProgress("Installing model…")
                         ModuleInstallStatusUpdate.InstallState.STATE_COMPLETED -> {
-                            client.close()
-                            onResult(
+                            finish(
                                 McpOcr.ModelStatus(
                                     McpOcr.ModelState.AVAILABLE,
                                     "Model available (ML Kit Latin, on-device)."
@@ -120,18 +131,18 @@ object McpOcrImpl {
                             )
                         }
                         ModuleInstallStatusUpdate.InstallState.STATE_FAILED -> {
-                            client.close()
-                            onResult(
+                            finish(
                                 McpOcr.ModelStatus(
                                     McpOcr.ModelState.ERROR,
-                                    "Model download failed (error ${update.errorCode}). " +
-                                        "Check internet + Play services, then retry."
+                                    "Model download did not finish. Play services " +
+                                        "could not deliver the model in this " +
+                                        "space/device. Check internet, retry, or " +
+                                        "use OCR in the main Sky app."
                                 )
                             )
                         }
                         ModuleInstallStatusUpdate.InstallState.STATE_CANCELED -> {
-                            client.close()
-                            onResult(
+                            finish(
                                 McpOcr.ModelStatus(
                                     McpOcr.ModelState.NOT_DOWNLOADED,
                                     "Model download canceled. Tap Download to retry."
@@ -146,14 +157,40 @@ object McpOcrImpl {
                 .setListener(listener)
                 .build()
             onProgress("Requesting model from Play services…")
+            // Watchdog: Play services sometimes never calls back (Xi:
+            // Download button looked dead). Always surface a result.
+            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                if (!finished) {
+                    onProgress("Still waiting for Play services… checking status")
+                    modelStatus(context) { st ->
+                        finish(
+                            if (st.state == McpOcr.ModelState.AVAILABLE) st
+                            else McpOcr.ModelStatus(
+                                McpOcr.ModelState.ERROR,
+                                "Download did not respond. Play services could " +
+                                    "not deliver the model in this space/device. " +
+                                    "Check internet, retry, or use OCR in the " +
+                                    "main Sky app (outside a virtual space)."
+                            )
+                        )
+                    }
+                }
+            }, 25_000)
             ModuleInstall.getClient(context).installModules(request)
+                .addOnSuccessListener {
+                    onProgress("Download requested from Play services…")
+                    modelStatus(context) { st ->
+                        if (st.state == McpOcr.ModelState.AVAILABLE) finish(st)
+                    }
+                }
                 .addOnFailureListener { e ->
-                    client.close()
-                    onResult(
+                    finish(
                         McpOcr.ModelStatus(
                             McpOcr.ModelState.ERROR,
-                            "Model download failed: ${e.message}. " +
-                                "Check internet + Play services, then retry."
+                            "Model download did not finish. Play services " +
+                                "could not be reached in this space/device. " +
+                                "Check internet, retry, or use OCR in the " +
+                                "main Sky app (outside a virtual space)."
                         )
                     )
                 }
@@ -161,7 +198,10 @@ object McpOcrImpl {
             onResult(
                 McpOcr.ModelStatus(
                     McpOcr.ModelState.ERROR,
-                    "OCR unavailable: ${t.message}. Play services may be missing."
+                    "OCR model is not available in this space/device yet: " +
+                        "Play services could not be reached here. Try Download " +
+                        "again with internet, or use OCR in the main Sky app " +
+                        "(outside a virtual space)."
                 )
             )
         }
