@@ -7429,6 +7429,7 @@ object McpTools {
         }
     }
 
+    @SuppressLint("ThreadConstraint")
     private fun screenshotGrid(args: JSONObject): JSONObject {
         val tabId = resolveTabId(args)
         val step = args.optInt("step", 100).coerceIn(25, 500)
