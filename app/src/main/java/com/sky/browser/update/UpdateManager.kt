@@ -150,13 +150,16 @@ object UpdateManager {
     fun scheduleCheckUpdate(context: Context) {
         val app = context.applicationContext
         val alarm = app.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+        // Same PendingIntent identity the old build armed; cancelling
+        // by identity removes the legacy repeating alarm. E2e on
+        // dev-71 showed FLAG_NO_CREATE left it armed.
         val legacy = PendingIntent.getBroadcast(
             app, 0,
             Intent(app, UpdateReceiver::class.java)
                 .setAction("com.sky.browser.action.AUTO_UPDATE"),
-            PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        if (legacy != null) alarm.cancel(legacy)
+        alarm.cancel(legacy)
     }
 
     /**
