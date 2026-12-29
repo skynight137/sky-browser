@@ -6640,7 +6640,7 @@ object McpTools {
                     box.style.cssText='position:fixed;z-index:2147483647;'+
                       'pointer-events:none;border:2px solid #7c5cff;'+
                       'background:rgba(124,92,255,0.15);display:none';
-                    document.documentElement.appendChild(box);
+                    (document.body||document.documentElement).appendChild(box);
                     function onMove(e){
                       var el=document.elementFromPoint(e.clientX,e.clientY);
                       if(!el||el===box)return;
@@ -6814,7 +6814,7 @@ object McpTools {
                 .put("deleted", McpBatch7.removeBaseline(label)))
             "capture" -> {
                 val tabId = resolveTabId(args)
-                val bitmap = captureBitmap(tabId)
+                val bitmap = captureBitmap(tabId, settleMs = 1200)
                 val stored = scaledForDiff(bitmap, 360)
                 bitmap.recycle()
                 if (!McpBatch7.putBaseline(label, stored)) {
@@ -6834,7 +6834,7 @@ object McpTools {
                 val currentRaw = if (args.optString("imageBase64").isNotBlank()) {
                     decodeImageArg(args.optString("imageBase64"))
                 } else {
-                    captureBitmap(resolveTabId(args))
+                    captureBitmap(resolveTabId(args), settleMs = 1200)
                 }
                 val current = scaledForDiff(currentRaw, baseline.width)
                 currentRaw.recycle()
@@ -6887,8 +6887,8 @@ object McpTools {
                     .put("available", false)
                     .put("engine", McpOcr.engineName())
                     .put("text", "")
-                    .put("note", "OCR is unavailable in the F-Droid build " +
-                        "(ML Kit is proprietary); the release build bundles it."))
+                    .put("note", "OCR unavailable here: F-Droid build has no ML Kit, " +
+                        "or Play services/model is missing on this device."))
             val cap = args.optInt("maxChars", 50_000).coerceIn(1, 200_000)
             return jsonResult(JSONObject()
                 .put("available", true)
