@@ -43,7 +43,7 @@ object McpOcrImpl {
     ) {
         try {
             val client = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
-            ModuleInstall.getInstance(context).areModulesAvailable(client)
+            ModuleInstall.getClient(context).areModulesAvailable(client)
                 .addOnSuccessListener { response ->
                     client.close()
                     onResult(
@@ -146,7 +146,7 @@ object McpOcrImpl {
                 .setListener(listener)
                 .build()
             onProgress("Requesting model from Play services…")
-            ModuleInstall.getInstance(context).installModules(request)
+            ModuleInstall.getClient(context).installModules(request)
                 .addOnFailureListener { e ->
                     client.close()
                     onResult(
