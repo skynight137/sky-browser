@@ -52,7 +52,15 @@ data class BrowserProfile(
     // Per-site overrides live in site_force_text_selection and win over
     // this default in either direction.
     @ColumnInfo(defaultValue = "0")
-    val forceTextSelectionEnabled: Boolean = false
+    val forceTextSelectionEnabled: Boolean = false,
+    // Profile manager (schema v13): pin/favorite on top, group/folder
+    // label, last time the profile was switched to.
+    @ColumnInfo(defaultValue = "0")
+    val pinned: Boolean = false,
+    @ColumnInfo(defaultValue = "")
+    val groupName: String = "",
+    @ColumnInfo(defaultValue = "0")
+    val lastUsedAt: Long = 0L
 )
 
 /**

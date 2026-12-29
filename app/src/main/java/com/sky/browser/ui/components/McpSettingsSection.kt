@@ -316,26 +316,95 @@ private fun McpOptInsCard(holder: McpSettingsHolder) {
 private fun McpScopeCard(holder: McpSettingsHolder) {
     val state = holder.state.value
     val profiles = holder.profiles.value
+    var query by remember { mutableStateOf("") }
+    val allIds = profiles.map { it.id }.toSet()
+    val selected = state.allowedProfileIds ?: allIds
+    val currentProfileId = McpRegistry.viewModel()?.currentProfileId?.value
+    fun applySelection(next: Set<String>) {
+        McpSettings.setAllowedProfileIds(
+            if (next.containsAll(allIds)) null else next
+        )
+    }
+    val visible = profiles
+        .filter {
+            query.isBlank() ||
+                it.displayName.contains(query, ignoreCase = true) ||
+                it.groupName.contains(query, ignoreCase = true) ||
+                it.id.contains(query, ignoreCase = true)
+        }
+        .sortedWith(
+            compareByDescending<BrowserProfile> { it.pinned }
+                .thenBy { it.displayName.lowercase() }
+        )
     McpCard("MCP PROFILE SCOPE") {
         Text(
             "Unchecked profiles are invisible to MCP. Device-auth locked profiles stay locked.",
             fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        profiles.forEach { profile ->
+        Spacer(Modifier.height(8.dp))
+        OutlinedTextField(
+            value = query,
+            onValueChange = { query = it },
+            placeholder = { Text("Search profiles…", fontSize = 13.sp) },
+            singleLine = true,
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier.fillMaxWidth()
+        )
+        Spacer(Modifier.height(6.dp))
+        Text(
+            "${selected.intersect(allIds).size} of ${profiles.size} profiles in scope",
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Row(modifier = Modifier.fillMaxWidth()) {
+            androidx.compose.material3.TextButton(
+                onClick = { applySelection(allIds) }
+            ) { Text("Select all", fontSize = 12.sp) }
+            androidx.compose.material3.TextButton(
+                onClick = { applySelection(emptySet()) }
+            ) { Text("None", fontSize = 12.sp) }
+            androidx.compose.material3.TextButton(
+                onClick = { applySelection(allIds - selected) }
+            ) { Text("Invert", fontSize = 12.sp) }
+            androidx.compose.material3.TextButton(
+                enabled = currentProfileId != null,
+                onClick = {
+                    currentProfileId?.let { applySelection(setOf(it)) }
+                }
+            ) { Text("Only active", fontSize = 12.sp) }
+        }
+        if (visible.isEmpty()) {
+            Text(
+                "No profiles match the search.",
+                fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        visible.forEach { profile ->
             val inScope = if (profile.id == "private_session") state.allowPrivateTabs
             else (state.allowedProfileIds?.contains(profile.id) ?: true)
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                 Checkbox(
                     checked = inScope,
                     onCheckedChange = { checked ->
-                        val current = state.allowedProfileIds ?: profiles.map { it.id }.toSet()
-                        val next = if (checked) current + profile.id else current - profile.id
-                        McpSettings.setAllowedProfileIds(
-                            if (next.containsAll(profiles.map { it.id })) null else next
-                        )
+                        val next = if (checked) selected + profile.id
+                        else selected - profile.id
+                        applySelection(next)
                     }
                 )
-                Text("${profile.displayName} (${profile.id})", fontSize = 13.sp)
+                Text(
+                    buildString {
+                        if (profile.pinned) append("📌 ")
+                        append(profile.displayName)
+                        if (profile.groupName.isNotBlank()) {
+                            append(" · ${profile.groupName}")
+                        }
+                        if (profile.id == currentProfileId) append(" (active)")
+                        append(" (${profile.id})")
+                    },
+                    fontSize = 13.sp
+                )
             }
         }
     }
