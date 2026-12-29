@@ -23,6 +23,9 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -74,7 +77,7 @@ class McpSettingsHolder internal constructor(
 ) {
     var token by mutableStateOf<String?>(null)
     var showQr by mutableStateOf(false)
-    var endpoint by mutableStateOf("http://<device-ip>:${McpSettings.PORT}${McpSettings.PATH}")
+    var endpoint by mutableStateOf("http://<device-ip>:8931/mcp")
     var requestNotificationPermission: () -> Unit = {}
 
     /** Single toggle path for the MCP section. */
@@ -119,7 +122,7 @@ fun rememberMcpSettingsHolder(): McpSettingsHolder {
     }
     val enabled = state.value.enabled
     val running = state.value.running
-    LaunchedEffect(enabled, running) {
+    LaunchedEffect(enabled, running, state.value.port) {
         holder.endpoint = withContext(Dispatchers.IO) { McpSettings.endpointDisplay() }
     }
     LaunchedEffect(enabled) {
@@ -184,10 +187,51 @@ private fun McpIntroCard(holder: McpSettingsHolder) {
         ToggleRow(
             title = "MCP server",
             subtitle = if (state.running) "Running at ${holder.endpoint}"
-            else "Stopped — no listener. Port ${McpSettings.PORT}${McpSettings.PATH}",
+            else "Stopped — no listener. Port ${McpSettings.port()}${McpSettings.PATH}",
             checked = state.enabled,
             onChange = { holder.setMcpEnabled(it) }
         )
+        Spacer(Modifier.height(8.dp))
+        Text("Port", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        Text(
+            "Default ${McpSettings.DEFAULT_PORT}. Range " +
+                "${McpSettings.MIN_PORT}–${McpSettings.MAX_PORT}. " +
+                "Applying restarts the server on the new port.",
+            fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        var portText by remember(state.port) { mutableStateOf(state.port.toString()) }
+        var portError by remember { mutableStateOf<String?>(null) }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(
+                value = portText,
+                onValueChange = { portText = it.filter { c -> c.isDigit() }.take(5) },
+                singleLine = true,
+                isError = portError != null,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.width(140.dp)
+            )
+            Spacer(Modifier.width(8.dp))
+            Button(onClick = {
+                val parsed = McpSettings.validPort(portText)
+                if (parsed == null) {
+                    portError = "Port must be ${McpSettings.MIN_PORT}–${McpSettings.MAX_PORT}"
+                } else {
+                    portError = null
+                    if (parsed != state.port && McpSettings.setPort(parsed)) {
+                        if (state.enabled) McpService.restart(holder.context)
+                        Toast.makeText(
+                            holder.context,
+                            "MCP port set to $parsed" +
+                                if (state.enabled) " — server restarting" else "",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                }
+            }) { Text("Apply port") }
+        }
+        portError?.let {
+            Text(it, fontSize = 11.5.sp, color = MaterialTheme.colorScheme.error)
+        }
     }
 }
 
@@ -199,7 +243,11 @@ private fun McpTokenCard(holder: McpSettingsHolder) {
         Text(holder.endpoint, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
         Spacer(Modifier.height(6.dp))
         Text("Pairing token", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-        Text(currentToken, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
+        // Masked on screen (abcd...wxyz); full token only via Copy/QR.
+        Text(
+            if (holder.token == null) "…" else McpSettings.maskedToken(currentToken),
+            fontSize = 11.sp, fontFamily = FontFamily.Monospace
+        )
         Spacer(Modifier.height(6.dp))
         Row {
             Button(onClick = { holder.copy("MCP token", currentToken) }) { Text("Copy token") }

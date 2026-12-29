@@ -45,10 +45,10 @@ object McpServer {
         val server = try {
             ServerSocket().apply {
                 reuseAddress = true
-                bind(InetSocketAddress(McpSettings.PORT))
+                bind(InetSocketAddress(McpSettings.port()))
             }
         } catch (e: Throwable) {
-            McpSettings.log(McpLogEntry(System.currentTimeMillis(), "server_bind", false, 0, error = McpLog.sanitizeError("bind :${McpSettings.PORT}: ${e.message}")))
+            McpSettings.log(McpLogEntry(System.currentTimeMillis(), "server_bind", false, 0, error = McpLog.sanitizeError("bind :${McpSettings.port()}: ${e.message}")))
             return false
         }
         socket = server

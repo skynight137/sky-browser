@@ -66,6 +66,30 @@ class McpService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_RESTART) {
+            // Port changed in Settings: rebind on the new port. A bind
+            // conflict is a clear toast + server off, never a silent
+            // listener on the old port.
+            McpServer.stop()
+            if (!McpServer.start()) {
+                android.widget.Toast.makeText(
+                    this,
+                    "MCP server could not bind port ${McpSettings.port()} (in use?) — server stopped",
+                    android.widget.Toast.LENGTH_LONG
+                ).show()
+                McpSettings.setEnabled(false)
+                stopServerAndSelf()
+                return START_NOT_STICKY
+            }
+            android.widget.Toast.makeText(
+                this,
+                "MCP server restarted on port ${McpSettings.port()}",
+                android.widget.Toast.LENGTH_SHORT
+            ).show()
+            val manager = getSystemService(NotificationManager::class.java)
+            manager?.notify(NOTIFICATION_ID, buildNotification())
+            return START_STICKY
+        }
         if (intent?.action == ACTION_STOP) {
             McpSettings.setEnabled(false)
             stopServerAndSelf()
@@ -84,7 +108,7 @@ class McpService : Service() {
         if (!McpServer.start()) {
             android.widget.Toast.makeText(
                 this,
-                "MCP server could not bind port ${McpSettings.PORT} (in use?)",
+                "MCP server could not bind port ${McpSettings.port()} (in use?)",
                 android.widget.Toast.LENGTH_LONG
             ).show()
             McpSettings.setEnabled(false)
@@ -158,7 +182,7 @@ class McpService : Service() {
             .setContentTitle("Sky MCP server running")
             .setContentText(status)
             .setStyle(NotificationCompat.BigTextStyle().bigText(
-                "Background control on :${McpSettings.PORT}${McpSettings.PATH} — token holder controls this browser\n" +
+                "Background control on :${McpSettings.port()}${McpSettings.PATH} — token holder controls this browser\n" +
                     status + "\n" +
                     pageLine() +
                     "App: ${if (McpRegistry.activityResumed) "foreground" else "background"} · " +
@@ -176,6 +200,7 @@ class McpService : Service() {
         private const val CHANNEL_ID = "mcp_server"
         private const val NOTIFICATION_ID = 8765
         const val ACTION_STOP = "com.sky.browser.mcp.STOP"
+        const val ACTION_RESTART = "com.sky.browser.mcp.RESTART"
 
         @Volatile private var instance: McpService? = null
         @Volatile private var lastTool: String? = null
@@ -228,6 +253,15 @@ class McpService : Service() {
         fun start(context: Context) {
             ContextCompat.startForegroundService(
                 context, Intent(context, McpService::class.java)
+            )
+        }
+
+        /** Rebind the listener (port change); no-op when not running. */
+        fun restart(context: Context) {
+            if (instance == null) return
+            ContextCompat.startForegroundService(
+                context,
+                Intent(context, McpService::class.java).setAction(ACTION_RESTART)
             )
         }
 

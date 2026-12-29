@@ -564,4 +564,18 @@ class McpUnitTest {
         assertTrue(!McpBatch7.isRestorableUrl("javascript:alert(1)"))
         assertTrue(!McpBatch7.isRestorableUrl(""))
     }
+
+    @Test
+    fun maskedTokenAndPortValidation() {
+        assertEquals("abcd...wxyz", McpSettings.maskedToken("abcdefghijklmnopqrstwxyz"))
+        assertEquals("••••••••", McpSettings.maskedToken("short"))
+        assertEquals(8931, McpSettings.validPort("8931"))
+        assertEquals(1024, McpSettings.validPort(1024))
+        assertEquals(65535, McpSettings.validPort(65535))
+        assertNull(McpSettings.validPort(1023))
+        assertNull(McpSettings.validPort(65536))
+        assertNull(McpSettings.validPort("abc"))
+        assertNull(McpSettings.validPort(""))
+        assertNull(McpSettings.validPort(null))
+    }
 }
