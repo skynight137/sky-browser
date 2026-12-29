@@ -608,20 +608,6 @@ fun BrowserScreen(
                 },
                 canReopenClosedTab = canReopenClosedTab,
                 onReopenClosedTab = { viewModel.reopenLastClosedTab() },
-                onBulkDeleteProfiles = { deleteProfiles, result ->
-                    viewModel.viewModelScopeLaunch {
-                        runCatching {
-                            viewModel.bulkDeleteProfiles(deleteProfiles.map { it.id })
-                        }.onSuccess { r ->
-                            val skipped = if (r.skipped.isEmpty()) "" else
-                                "; skipped: ${r.skipped.joinToString()}"
-                            result(
-                                "Deleted ${r.deleted.size} profile(s): " +
-                                    r.deleted.joinToString() + skipped, null
-                            )
-                        }.onFailure { result(null, it.message ?: "Delete failed") }
-                    }
-                },
                 onDismiss = { viewModel.dismissSheet() },
                 modifier = Modifier.fillMaxSize()
             )
@@ -821,6 +807,20 @@ fun BrowserScreen(
                         } else {
                             result(null, 0, error)
                         }
+                    }
+                },
+                onBulkDeleteProfiles = { deleteProfiles, result ->
+                    viewModel.viewModelScopeLaunch {
+                        runCatching {
+                            viewModel.bulkDeleteProfiles(deleteProfiles.map { it.id })
+                        }.onSuccess { r ->
+                            val skipped = if (r.skipped.isEmpty()) "" else
+                                "; skipped: ${r.skipped.joinToString()}"
+                            result(
+                                "Deleted ${r.deleted.size} profile(s): " +
+                                    r.deleted.joinToString() + skipped, null
+                            )
+                        }.onFailure { result(null, it.message ?: "Delete failed") }
                     }
                 },
                 onDismiss = { viewModel.dismissSheet() }
