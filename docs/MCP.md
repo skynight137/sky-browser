@@ -377,7 +377,9 @@ site data).
 
 ## MCP profile scope picker
 
-Settings > MCP server > MCP PROFILE SCOPE: search/filter profiles by
+Settings > MCP server > MCP PROFILE SCOPE (last block, below OCR and
+the MCP log, so a long profile list never buries the main controls):
+search/filter profiles by
 name, group, or id; select all / none / invert / only the active
 profile; the selected count is always shown and pinned profiles sort
 first. Unchecked profiles are invisible to MCP; device-auth locked
