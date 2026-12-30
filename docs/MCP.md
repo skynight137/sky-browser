@@ -45,35 +45,35 @@ and token.
 
 ## Tools
 
-125 tools: `list_tabs`, `open_tab`, `close_tab`, `navigate`, `reload`, `back`,
-`forward`, `get_page_text`, `get_html`, `screenshot` (PNG, downscaled,
-size-capped), `evaluate_js`, `list_profiles`, `switch_profile`,
-`get_cookies`, `set_cookies`, `activate_tab`, `click`, `type_text`, `scroll`,
-`wait_for`, `query_selector`, `find_in_page`, `download`, `list_downloads`,
-`upload_file`, `list_history`, `delete_history`, `list_bookmarks`,
-`add_bookmark`, `delete_bookmark`, `network_log`, `console_log`,
-`press_key`, `hover`, `drag`, `select_option`, `set_checked`,
-`get_attribute`, `set_attribute`, `get_storage`, `set_storage`,
-`remove_storage`, `clear_storage`, `pdf_print`, `reader_mode`, `translate`,
-`block_domain`, `unblock_domain`, `list_blocked_domains`, `set_proxy`,
-`set_user_agent`, `clear_data`, `get_text_content`, `inner_html`,
-`wait_for_navigation`, `wait_for_network_idle`, `intercept_request`,
-`emulate_device`, `set_geolocation`, `set_timezone`, `get_clipboard`,
-`set_clipboard`, `dialog_handle`, `frame_query`, `shadow_dom_query`,
-`performance_metrics`, `accessibility_tree`, `save_page`, `screenshot_element`,
-`screenshot_full_page`, `record_video`, `har_export`, `websocket_log`,
-`service_worker`, `cache_storage`, `indexeddb`, `permission_state`,
-`device_info`, `print_to_pdf`, `find_elements`, `assert`, `trace`,
-`coverage`, `memory_snapshot`, `cpu_throttle`, `network_throttle`,
-`offline_mode`, `clear_all_data`, `export_profile`, `import_profile`,
-`export_profile_bundle`, `import_profile_bundle`, `tab_group`, `reading_list`, `share_page`, `voice_search`, `qr_scan`,
+123 tools: `list_tabs`, `open_tab`, `close_tab`, `navigate`, `reload`,
+`back`, `forward`, `get_page_text`, `get_html`, `screenshot`, `evaluate_js`,
+`list_profiles`, `switch_profile`, `get_cookies`, `set_cookies`,
+`activate_tab`, `click`, `type_text`, `scroll`, `wait_for`,
+`query_selector`, `find_in_page`, `download`, `upload_file`, `list_history`,
+`list_bookmarks`, `add_bookmark`, `network_log`, `console_log`, `press_key`,
+`hover`, `drag`, `select_option`, `set_checked`, `get_attribute`,
+`set_attribute`, `get_storage`, `set_storage`, `remove_storage`,
+`clear_storage`, `reader_mode`, `translate`, `block_domain`,
+`unblock_domain`, `list_blocked_domains`, `set_proxy`, `set_user_agent`,
+`clear_data`, `get_text_content`, `inner_html`, `wait_for_navigation`,
+`wait_for_network_idle`, `intercept_request`, `emulate_device`,
+`set_geolocation`, `set_timezone`, `get_clipboard`, `set_clipboard`,
+`dialog_handle`, `frame_query`, `shadow_dom_query`, `performance_metrics`,
+`accessibility_tree`, `save_page`, `record_video`, `har_export`,
+`websocket_log`, `service_worker`, `cache_storage`, `indexeddb`,
+`permission_state`, `device_info`, `print_to_pdf`, `find_elements`,
+`assert`, `trace`, `coverage`, `memory_snapshot`, `cpu_throttle`,
+`network_throttle`, `offline_mode`, `clear_all_data`, `export_profile`,
+`import_profile`, `export_profile_bundle`, `import_profile_bundle`,
+`tab_group`, `reading_list`, `share_page`, `voice_search`, `qr_scan`,
 `extract_links`, `extract_images`, `extract_tables`, `extract_metadata`,
 `form_fill`, `swipe`, `zoom`, `media_control`, `download_manage`,
 `tab_duplicate`, `selection`, `http_request`, `ssl_info`, `create_profile`,
-`delete_profile`, `rename_profile`, `clone_profile`, `userscript_manage`, `element_picker`,
+`rename_profile`, `clone_profile`, `userscript_manage`, `element_picker`,
 `named_session`, `screenshot_diff`, `ocr_screenshot`, `bulk_action`,
-`page_snapshot`, `wait_for_selector`, `screenshot_grid`,
-`download_to_agent`, `profile_search`.
+`page_snapshot`, `download_to_agent`, `scroll_to_element`,
+`highlight_element`, `tab_search`, `bookmark_search`, `cookie_search`,
+`ocr_region`, `userscript_run_once`, `page_text_diff`.
 
 Interaction/config tools (`click`, `type_text`, `upload_file`, `press_key`,
 `hover`, `drag`, `select_option`, `set_checked`, `set_attribute`,
@@ -86,13 +86,14 @@ cookies opt-in), `tab_group`,
 `reading_list` mutations, `share_page`, `voice_search`, `qr_scan`,
 `form_fill`, `swipe`, `zoom` changes, `media_control` actions,
 `download_manage` mutations, `tab_duplicate`, `selection` mutations,
-`http_request`, `create_profile`, `delete_profile`, `rename_profile`,
+`http_request`, `create_profile`, `rename_profile`,
 `clone_profile`, `userscript_manage`, `element_picker`,
-`named_session` mutations) can mutate
-pages/profile, so they share the `evaluate_js` opt-in. Storage tools share
+`named_session` mutations, `scroll_to_element`,
+`highlight_element`, `userscript_run_once`) can mutate
+pages/profile, so they share the `evaluate_js` opt-in. Storage tools and `cookie_search` share
 the cookies opt-in (session data). `block_domain` refuses every request to
 the domain/subdomains for the current profile. `translate` sends the page
-URL to Google Translate. `set_proxy` never echoes credentials back; `type:"direct"` (or blank `proxyUrl`) clears it. Parameter aliases accepted: `translate` `targetLanguage`/`sourceLanguage`, `upload_file` `filename`/`contentBase64`, `set_proxy` `url`. `delete_history` accepts `id`, exact `url` (all matches), or `all:true`. `set_user_agent` applies directly to live WebViews (background-safe) and returns `appliedWebViews` + `effectiveUserAgent` readback. History/bookmark/download
+URL to Google Translate. `set_proxy` never echoes credentials back; `type:"direct"` (or blank `proxyUrl`) clears it. Parameter aliases accepted: `translate` `targetLanguage`/`sourceLanguage`, `upload_file` `filename`/`contentBase64`, `set_proxy` `url`. `set_user_agent` applies directly to live WebViews (background-safe) and returns `appliedWebViews` + `effectiveUserAgent` readback. History/bookmark/download
 tools are current-profile only (scope + lock gated, private mode excluded).
 `network_log`/`console_log` are in-memory per tab, recorded only while MCP
 is enabled, never for private tabs; network URLs have query strings stripped.
@@ -130,9 +131,9 @@ MHTML-ish) to the app-specific Downloads dir and returns path/size.
 `wait_for_network_idle` uses the in-memory network log (recorded only
 while MCP is enabled).
 
-Batch-4 notes (honest limits): `screenshot_element` crops the viewport
+Batch-4 notes (honest limits): `screenshot` `mode=element` crops the viewport
 capture after `scrollIntoView` (`clipped=true` when the element extends
-past the viewport); `screenshot_full_page` uses `capturePicture` when it
+past the viewport); `mode=full_page` uses `capturePicture` when it
 records more than the viewport, else scroll-stitch (sticky/fixed elements
 repeat per frame), capped at 10000px tall with a `truncated` flag. Both
 report `blank` + `browserForeground` — background capture is Experimental,
@@ -157,8 +158,8 @@ can `update`/`unregister` (evaluate_js opt-in). `permission_state` merges
 `navigator.permissions` states with Sky's Android runtime grants.
 `device_info` merges Android battery/connection APIs with navigator/screen
 info and exposes no serial/IMEI/Android ID. `print_to_pdf` renders a PDF
-file (A4/Letter, landscape flag) — not the print dialog (`pdf_print`
-remains the dialog). Android's `PrintDocumentAdapter` callbacks are
+file (A4/Letter, landscape flag) with `mode=file` (default);
+`mode=dialog` opens the system print dialog instead. Android's `PrintDocumentAdapter` callbacks are
 package-private, so an app cannot drive the WebView print adapter to a
 file; pages are raster renders of the page capture (text not selectable,
 stated in the result) and the file is verified (`%PDF` header, non-empty)
@@ -242,7 +243,9 @@ reports the main-frame certificate WebView exposes (issuer, subject,
 validity); chain, cipher suite and TLS version are unavailable.
 Profile tools: `create_profile`/`rename_profile`/`clone_profile`
 validate names (1..80 chars, no control characters; duplicates allowed,
-ids are identity). `delete_profile` requires `confirm=true` and refuses
+ids are identity). Deleting a profile (`bulk_action` `delete_profiles`, or the
+unlisted alias in the compact table below) requires `confirm=true`
+and refuses
 the active profile, a device-auth locked profile, the protected
 default profile, and the last remaining profile. `clone_profile` rides
 the export/import redaction: cookies, fingerprint seed, lock and proxy
@@ -386,23 +389,58 @@ first. Unchecked profiles are invisible to MCP; device-auth locked
 profiles stay locked even when checked.
 
 
-## Batch 8 + compact audit
+## Batch 8
 
 - `page_snapshot`: one-call url/title/text/links/buttons/inputs/forms.
-- `wait_for_selector`: visible|hidden|attached|detached with timeout.
-- `screenshot_grid`: coordinate grid overlay; click CSS = grid / cssScale.
+- Selector-state waiting, grid screenshots, and profile search from
+  batch 8 now live on the canonical tools below (compact surface).
 - `download_to_agent`: completed download as base64, default cap 5MB,
   hard cap 10MB, refused (never truncated) above cap, sha256 included.
-- `profile_search`: name/group search; numeric query is exact/prefix
-  name match, never profile-id hex.
 
-Compact audit (no breaking removal without a list): overlaps found are
-`wait_for` selector mode (subset of `wait_for_selector`),
-`get_page_text`/`extract_links`/`form_fill` reads (subset of
-`page_snapshot`), `screenshot` vs `screenshot_grid`,
-`list_profiles` vs `profile_search`, `list_downloads` vs
-`download_manage` list, `pdf_print` (system dialog) vs `print_to_pdf`
-(file), and single-item delete/clear tools vs `bulk_action`. All are
-kept: agents already call them by name, removal would break clients
-for no size gain. Prefer the batch-8 tools in new prompts; the older
-names are stable aliases, not deprecated removals.
+## Batch 9 + compact surface (123 tools)
+
+125 + 8 new − 10 unlisted = **123 listed tools**. New in batch 9:
+
+- `scroll_to_element`: selector + `block`/`behavior`, returns
+  bounds/visible. Interaction opt-in.
+- `highlight_element`: temporary outline + label overlay visible to
+  the user in the page, auto-clear (`durationMs`) or `action=clear`.
+  Interaction opt-in.
+- `tab_search`: title/URL substring across MCP-scoped profiles
+  (locked profiles skipped, private tabs excluded unless opted in).
+- `bookmark_search`: title/URL/folder substring, current profile
+  (same gate as `list_bookmarks`).
+- `cookie_search`: cookie name/domain substring over the profile's
+  known hosts (visited hosts/history/bookmarks/tabs; Android has no
+  enumerate-all cookie API). `query` is required — the whole jar is
+  never dumped. Cookies opt-in; values follow `get_cookies` rules,
+  attributes null except `domain` = queried host.
+- `ocr_region`: crop (`x`/`y`/`width`/`height`, screenshot image px,
+  capture maxWidth 1440) then on-device OCR; unavailable replies
+  carry the same exact steps as `ocr_screenshot`.
+- `userscript_run_once`: run code once without installing (never
+  persisted, code never echoed/logged). `GM_info`/`GM_log`/
+  `GM_addStyle` provided; `GM_cookie` (list, current site only) only
+  when the code declares `@grant GM_cookie` **and** the cookies
+  opt-in is on — set/delete need an installed script. Interaction
+  opt-in.
+- `page_text_diff`: `capture`/`compare`/`list`/`delete` visible-text
+  baselines by label (in-memory, cleared on MCP stop); compare is a
+  line multiset diff with added/removed counts + capped lines.
+
+Compacted: these names are **removed from `tools/list`** but keep
+working as unlisted dispatch aliases (breaking avoidance for agents
+already calling them). Prefer the canonical form in new prompts.
+
+| Unlisted alias | Canonical |
+|---|---|
+| `pdf_print` | `print_to_pdf` `mode=dialog` (`mode=file` default) |
+| `wait_for_selector` | `wait_for` with `selector` + `state` |
+| `screenshot_element` | `screenshot` `mode=element` (+ `selector`) |
+| `screenshot_full_page` | `screenshot` `mode=full_page` |
+| `screenshot_grid` | `screenshot` `mode=grid` (+ `step`) |
+| `profile_search` | `list_profiles` with `query` (numeric = exact/prefix) |
+| `list_downloads` | `download_manage` `action=list` |
+| `delete_history` | `bulk_action` `action=delete_history` |
+| `delete_bookmark` | `bulk_action` `action=delete_bookmarks` |
+| `delete_profile` | `bulk_action` `action=delete_profiles` |
