@@ -73,12 +73,17 @@ object McpTools {
                 JSONObject().put("tabId", tabId).put("maxChars", prop("integer", "Cap, default 200000."))))
             .put(tool("get_html", "Get outerHTML of a tab's document.",
                 JSONObject().put("tabId", tabId).put("maxChars", prop("integer", "Cap, default 500000."))))
-            .put(tool("screenshot", "PNG screenshot of a tab (downscaled, base64). Activates the tab first.",
-                JSONObject().put("tabId", tabId)))
+            .put(tool("screenshot", "PNG screenshot of a tab (downscaled, base64). mode=viewport (default) | element (selector, cropped after scrollIntoView) | full_page (capturePicture/scroll-stitch, height capped) | grid (coordinate overlay, step px; click CSS = grid/cssScale). Activates the tab first. Background capture is Experimental.",
+                JSONObject().put("mode", prop("string", "'viewport' (default), 'element', 'full_page', or 'grid'."))
+                    .put("selector", prop("string", "CSS selector for mode=element."))
+                    .put("step", prop("integer", "Grid step image px for mode=grid, default 100, 25..500."))
+                    .put("tabId", tabId)))
             .put(tool("evaluate_js", "Evaluate JavaScript in a tab and return the JSON-serialised result. Requires the evaluate_js opt-in in Settings.",
                 JSONObject().put("script", prop("string", "JS expression or async function body returning a value."))
                     .put("tabId", tabId), listOf("script")))
-            .put(tool("list_profiles", "List browser profiles and which are in MCP scope.", JSONObject()))
+            .put(tool("list_profiles", "List browser profiles and which are in MCP scope. Optional query filters by name/group (numeric query = exact/prefix name match, never profile-id hex).",
+                JSONObject().put("query", prop("string", "Name/group search text; omit to list all."))
+                    .put("limit", prop("integer", "Max profiles when query given, default 50, cap 100."))))
             .put(tool("switch_profile", "Switch the active profile (must be in MCP scope; device-auth locked profiles are refused).",
                 JSONObject().put("profileId", prop("string", "Profile id from list_profiles.")), listOf("profileId")))
             .put(tool("get_cookies", "Get cookies for a URL from a profile's native jar, including HttpOnly name=value pairs. Android does not expose attributes (domain/path/secure/HttpOnly/SameSite/expiry are null). Requires the cookies opt-in.",
@@ -107,9 +112,11 @@ object McpTools {
                 JSONObject().put("dx", prop("integer", "Horizontal pixels.")).put("dy", prop("integer", "Vertical pixels."))
                     .put("selector", prop("string", "Scroll element into view."))
                     .put("to", prop("string", "'top' or 'bottom'.")).put("tabId", tabId)))
-            .put(tool("wait_for", "Wait until a CSS selector and/or visible text appears (timeoutMs cap 30000).",
+            .put(tool("wait_for", "Wait until a condition holds (timeoutMs cap 30000): selector (+ optional state visible|hidden|attached|detached), visible text, and/or URL substring. Without state, selector means present in DOM.",
                 JSONObject().put("selector", prop("string", "CSS selector."))
+                    .put("state", prop("string", "With selector: visible, hidden, attached, or detached."))
                     .put("text", prop("string", "Visible text (contains)."))
+                    .put("url", prop("string", "URL substring (contains)."))
                     .put("timeoutMs", prop("integer", "Default 10000.")).put("tabId", tabId)))
             .put(tool("query_selector", "Query DOM elements by CSS selector: tag, text, href, value, rect, visibility.",
                 JSONObject().put("selector", prop("string", "CSS selector."))
@@ -119,7 +126,6 @@ object McpTools {
                 JSONObject().put("query", prop("string", "Text to find.")).put("tabId", tabId), listOf("query")))
             .put(tool("download", "Download an http(s) URL through the browser download manager (current profile).",
                 JSONObject().put("url", prop("string", "http(s) URL.")).put("tabId", tabId), listOf("url")))
-            .put(tool("list_downloads", "List downloads for the current profile.", JSONObject()))
             .put(tool("upload_file", "Set a file input's file from base64 content (cap ~3MB). Requires the evaluate_js opt-in.",
                 JSONObject().put("selector", prop("string", "CSS selector of input[type=file]."))
                     .put("name", prop("string", "File name (alias: filename)."))
@@ -131,18 +137,12 @@ object McpTools {
             .put(tool("list_history", "List/search history for the current profile (loaded window).",
                 JSONObject().put("query", prop("string", "Filter substring."))
                     .put("limit", prop("integer", "Default 50, cap 200."))))
-            .put(tool("delete_history", "Delete history by id, by exact url (all matching entries), or all with all=true.",
-                JSONObject().put("id", prop("integer", "History entry id."))
-                    .put("url", prop("string", "Exact URL; deletes every matching entry."))
-                    .put("all", prop("boolean", "Clear all history for the current profile."))))
             .put(tool("list_bookmarks", "List/search bookmarks for the current profile.",
                 JSONObject().put("query", prop("string", "Filter substring."))
                     .put("limit", prop("integer", "Default 50, cap 200."))))
             .put(tool("add_bookmark", "Add a bookmark (http(s) URL) to the current profile.",
                 JSONObject().put("url", prop("string", "http(s) URL."))
                     .put("title", prop("string", "Title; defaults to URL.")), listOf("url")))
-            .put(tool("delete_bookmark", "Delete a bookmark by id.",
-                JSONObject().put("id", prop("integer", "Bookmark id.")), listOf("id")))
             .put(tool("network_log", "Recent network requests for a tab (in-memory, query strings stripped, recorded while MCP enabled).",
                 JSONObject().put("limit", prop("integer", "Default 50, cap 200."))
                     .put("clear", prop("boolean", "Clear after reading.")).put("tabId", tabId)))
@@ -189,8 +189,6 @@ object McpTools {
             .put(tool("clear_storage", "Clear all local/session storage for the tab origin. Requires the cookies opt-in.",
                 JSONObject().put("area", prop("string", "'local', 'session', or 'both' (default)."))
                     .put("tabId", tabId)))
-            .put(tool("pdf_print", "Open the system print dialog for a tab (Save as PDF there). Needs Sky foreground for the dialog.",
-                JSONObject().put("tabId", tabId)))
             .put(tool("reader_mode", "Extract reader-mode article text (title, byline, text, word count) without opening the reader UI.",
                 JSONObject().put("maxChars", prop("integer", "Cap, default 50000.")).put("tabId", tabId)))
             .put(tool("translate", "Translate the tab page via Google Translate proxy (page URL is sent to Google). targetLang (alias targetLanguage) e.g. 'id', 'en'.",
@@ -284,11 +282,6 @@ object McpTools {
             .put(tool("save_page", "Save the tab as a single-file WebView web archive (.mhtml) to the app Downloads dir; returns filename/path/sizeBytes.",
                 JSONObject().put("filename", prop("string", "File name (sanitized, .mhtml appended)."))
                     .put("tabId", tabId)))
-            .put(tool("screenshot_element", "PNG screenshot cropped to one element by CSS selector (scrolls it into view first; clipped=true when larger than the viewport). Background capture is Experimental like screenshot.",
-                JSONObject().put("selector", prop("string", "CSS selector."))
-                    .put("tabId", tabId), listOf("selector")))
-            .put(tool("screenshot_full_page", "PNG screenshot of the full page height (capturePicture or scroll-stitch; sticky elements may repeat when stitched; height capped, truncated flag). Background capture is Experimental.",
-                JSONObject().put("tabId", tabId)))
             .put(tool("record_video", "Record the tab viewport to an MP4 file (H.264, no audio) in the app Downloads dir by capturing frames; returns path/size/frames. Falls back to a JPEG frame sequence dir if the encoder is unavailable (format field says which). Background capture is Experimental.",
                 JSONObject().put("durationMs", prop("integer", "Default 3000, cap 10000."))
                     .put("fps", prop("integer", "Default 5, cap 10."))
@@ -326,8 +319,9 @@ object McpTools {
                     .put("tabId", tabId)))
             .put(tool("device_info", "Battery (level/charging/status/health) + connection (type/metered/validated/bandwidth, navigator.connection) + device/screen/navigator info. No serial/IMEI/Android ID.",
                 JSONObject().put("tabId", tabId)))
-            .put(tool("print_to_pdf", "Render the tab to a PDF file (not the print dialog) in the app Downloads dir from the page capture (raster pages, text not selectable); returns filename/path/sizeBytes/pageCount. Background rendering is Experimental.",
-                JSONObject().put("filename", prop("string", "File name (sanitized, .pdf appended)."))
+            .put(tool("print_to_pdf", "Print the tab to PDF. mode=file (default): render a PDF file in the app Downloads dir from the page capture (raster pages, text not selectable); returns filename/path/sizeBytes/pageCount. mode=dialog: open the system print dialog (Save as PDF there; needs Sky foreground). Background rendering is Experimental.",
+                JSONObject().put("mode", prop("string", "'file' (default) or 'dialog'."))
+                    .put("filename", prop("string", "File name for mode=file (sanitized, .pdf appended)."))
                     .put("pageSize", prop("string", "'A4' (default) or 'Letter'."))
                     .put("landscape", prop("boolean", "Landscape orientation."))
                     .put("tabId", tabId)))
@@ -461,7 +455,7 @@ object McpTools {
                     .put("tabId", tabId)))
             .put(tool("download_manage", "Manage current-profile downloads: action=list|status|cancel|delete|clear_completed|pause|resume. Pause/resume are not supported by Android DownloadManager and report honestly. Mutations require the evaluate_js opt-in.",
                 JSONObject().put("action", prop("string", "Default list."))
-                    .put("id", prop("integer", "Download id from list_downloads."))
+                    .put("id", prop("integer", "Download id from download_manage action=list."))
                     .put("limit", prop("integer", "Max items for list, default 50, cap 100."))))
             .put(tool("tab_duplicate", "Duplicate a tab (same profile, same URL) into a new active tab. Requires the evaluate_js opt-in.",
                 JSONObject().put("tabId", tabId)))
@@ -483,9 +477,6 @@ object McpTools {
                     .put("iconName", prop("string", "Icon name, default person."))
                     .put("colorHex", prop("string", "Color hex, default #3B82F6."))
                     .put("switch", prop("boolean", "Switch to the new profile, default false.")), listOf("name")))
-            .put(tool("delete_profile", "Permanently delete a profile and all its data. Requires confirm=true; refuses the active profile, a locked profile, the protected default, and the last remaining profile. Requires the evaluate_js opt-in.",
-                JSONObject().put("profileId", prop("string", "Profile id from list_profiles."))
-                    .put("confirm", prop("boolean", "Must be true.")), listOf("profileId", "confirm")))
             .put(tool("rename_profile", "Rename a profile (name validated). Locked profiles are refused. Requires the evaluate_js opt-in.",
                 JSONObject().put("profileId", prop("string", "Profile id from list_profiles."))
                     .put("name", prop("string", "New display name, 1..80 chars.")), listOf("profileId", "name")))
@@ -540,19 +531,45 @@ object McpTools {
                 JSONObject().put("maxChars", prop("integer", "Text cap, default 20000, max 100000."))
                     .put("limit", prop("integer", "Max links/buttons/inputs each, default 50, cap 100."))
                     .put("tabId", tabId)))
-            .put(tool("wait_for_selector", "Wait until a CSS selector reaches state visible|hidden|attached|detached (timeoutMs cap 30000).",
-                JSONObject().put("selector", prop("string", "CSS selector."))
-                    .put("state", prop("string", "visible (default), hidden, attached, or detached."))
-                    .put("timeoutMs", prop("integer", "Default 10000.")).put("tabId", tabId), listOf("selector")))
-            .put(tool("screenshot_grid", "Screenshot with a coordinate grid overlay (step px in image coordinates) for precise clicking; result text gives image size, innerWidth and cssScale (click CSS x = grid x / cssScale).",
-                JSONObject().put("step", prop("integer", "Grid step image px, default 100, 25..500."))
-                    .put("tabId", tabId)))
-            .put(tool("download_to_agent", "Send a completed current-profile download to the agent as base64 (id from list_downloads). Cap maxBytes default 5MB, hard cap 10MB; larger files are refused with size, never truncated silently.",
-                JSONObject().put("id", prop("integer", "Download id from list_downloads."))
+            .put(tool("download_to_agent", "Send a completed current-profile download to the agent as base64 (id from download_manage action=list). Cap maxBytes default 5MB, hard cap 10MB; larger files are refused with size, never truncated silently.",
+                JSONObject().put("id", prop("integer", "Download id from download_manage action=list."))
                     .put("maxBytes", prop("integer", "Size cap bytes, default 5242880, max 10485760.")), listOf("id")))
-            .put(tool("profile_search", "Search profiles by name or group (numeric query = exact/prefix name match, never profile-id hex). Returns profileId, name, group, pinned, current, inScope, locked.",
-                JSONObject().put("query", prop("string", "Name/group search text."))
+            .put(tool("scroll_to_element", "Scroll an element into view by CSS selector (block start|center|end|nearest, behavior auto|smooth); returns bounds + visible. Requires the evaluate_js opt-in.",
+                JSONObject().put("selector", prop("string", "CSS selector."))
+                    .put("block", prop("string", "'start', 'center' (default), 'end', or 'nearest'."))
+                    .put("behavior", prop("string", "'auto' (default) or 'smooth'."))
+                    .put("tabId", tabId), listOf("selector")))
+            .put(tool("highlight_element", "Highlight an element in the page for the user: temporary outline + label overlay (auto-clears after durationMs, default 5000, cap 30000). action=clear removes it now. Requires the evaluate_js opt-in.",
+                JSONObject().put("selector", prop("string", "CSS selector (action=highlight, default)."))
+                    .put("action", prop("string", "'highlight' (default) or 'clear'."))
+                    .put("label", prop("string", "Overlay label text; default the selector."))
+                    .put("durationMs", prop("integer", "Auto-clear after ms, default 5000, cap 30000; 0 = stay until clear."))
+                    .put("tabId", tabId)))
+            .put(tool("tab_search", "Search tabs by title/URL substring across MCP-scoped profiles (locked profiles skipped, private tabs excluded unless opted in).",
+                JSONObject().put("query", prop("string", "Title/URL search text."))
                     .put("limit", prop("integer", "Default 50, cap 100.")), listOf("query")))
+            .put(tool("bookmark_search", "Search bookmarks by title/URL/folder substring in the current profile (scope + lock gated, private mode excluded).",
+                JSONObject().put("query", prop("string", "Title/URL/folder search text."))
+                    .put("limit", prop("integer", "Default 50, cap 200.")), listOf("query")))
+            .put(tool("cookie_search", "Search cookies by name/domain substring across known hosts of a profile (history/bookmarks/tabs/visited hosts). Query is required — never dumps the whole jar. Values follow get_cookies rules; attributes are null (Android exposes name=value only). Requires the cookies opt-in.",
+                JSONObject().put("query", prop("string", "Cookie name or domain substring."))
+                    .put("profileId", prop("string", "Profile id; omit for current profile."))
+                    .put("limit", prop("integer", "Max matches, default 50, cap 200.")), listOf("query")))
+            .put(tool("ocr_region", "OCR a cropped region of the tab screenshot (x/y/width/height in screenshot image px, capture maxWidth 1440) on-device; same unavailable guidance as ocr_screenshot when the model/build cannot OCR.",
+                JSONObject().put("x", prop("integer", "Crop left, image px."))
+                    .put("y", prop("integer", "Crop top, image px."))
+                    .put("width", prop("integer", "Crop width, image px."))
+                    .put("height", prop("integer", "Crop height, image px."))
+                    .put("maxChars", prop("integer", "Text cap, default 50000."))
+                    .put("tabId", tabId), listOf("x", "y", "width", "height")))
+            .put(tool("userscript_run_once", "Run userscript code ONCE in the tab without installing it (not persisted, code never echoed/logged). GM_info/GM_log/GM_addStyle provided; GM_cookie only when the code declares @grant GM_cookie AND the cookies opt-in is on (list for the current site; set/delete need an installed script). Requires the evaluate_js opt-in.",
+                JSONObject().put("code", prop("string", "Script source, cap 500000 chars."))
+                    .put("tabId", tabId), listOf("code")))
+            .put(tool("page_text_diff", "Page text diff: action=capture stores in-memory visible text under label, compare diffs current text against it (added/removed line counts + capped lines), list/delete manage baselines. Baselines cleared on MCP stop.",
+                JSONObject().put("action", prop("string", "'capture', 'compare', 'list', or 'delete'."))
+                    .put("label", prop("string", "Baseline label, default 'default'."))
+                    .put("limit", prop("integer", "Max added/removed lines returned each, default 100, cap 1000."))
+                    .put("tabId", tabId)))
 
     }
 
@@ -627,9 +644,9 @@ object McpTools {
         "reload", "back", "forward" -> tabAction(name, args)
         "get_page_text" -> pageText(args)
         "get_html" -> pageHtml(args)
-        "screenshot" -> screenshot(args)
+        "screenshot" -> screenshotMode(args)
         "evaluate_js" -> evaluateJs(args)
-        "list_profiles" -> listProfiles()
+        "list_profiles" -> listProfiles(args)
         "switch_profile" -> switchProfile(args)
         "get_cookies" -> getCookies(args)
         "set_cookies" -> setCookies(args)
@@ -696,7 +713,7 @@ object McpTools {
         "indexeddb" -> indexedDb(args)
         "permission_state" -> permissionState(args)
         "device_info" -> deviceInfo(args)
-        "print_to_pdf" -> printToPdf(args)
+        "print_to_pdf" -> printToPdfMode(args)
         "find_elements" -> findElements(args)
         "assert" -> assertTool(args)
         "trace" -> traceTool(args)
@@ -742,6 +759,22 @@ object McpTools {
         "wait_for_selector" -> waitForSelector(args)
         "screenshot_grid" -> screenshotGrid(args)
         "download_to_agent" -> downloadToAgent(args)
+        // Batch 9
+        "scroll_to_element" -> scrollToElement(args)
+        "highlight_element" -> highlightElement(args)
+        "tab_search" -> tabSearch(args)
+        "bookmark_search" -> bookmarkSearch(args)
+        "cookie_search" -> cookieSearch(args)
+        "ocr_region" -> ocrRegion(args)
+        "userscript_run_once" -> userscriptRunOnce(args)
+        "page_text_diff" -> pageTextDiff(args)
+        // Compact aliases (batch 9): unlisted in tools/list, dispatch
+        // kept so existing agent prompts keep working. Canonical:
+        // pdf_print=print_to_pdf mode=dialog, wait_for_selector=
+        // wait_for selector+state, screenshot_element/full_page/grid=
+        // screenshot mode=element/full_page/grid, profile_search=
+        // list_profiles query, list_downloads=download_manage
+        // action=list, delete_*=bulk_action.
         "profile_search" -> profileSearch(args)
         else -> throw McpToolException("Unknown tool: $name")
     }
@@ -1265,22 +1298,36 @@ object McpTools {
         return textResult(runJs(tabId, script))
     }
 
-    private fun listProfiles(): JSONObject {
+    private fun listProfiles(args: JSONObject): JSONObject {
         val vm = viewModel()
+        val query = args.optString("query").trim()
+        val limit = args.optInt("limit", 50).coerceIn(1, 100)
+        val all = vm.profiles.value
+        // Compact canonical for profile_search: same numeric
+        // exact/prefix semantics via McpBatch9.profileMatches.
+        val matched = if (query.isBlank()) all else all.filter {
+            McpBatch9.profileMatches(query, it.displayName, it.groupName)
+        }
         val profiles = JSONArray()
-        for (profile in vm.profiles.value) {
+        for (profile in matched.take(if (query.isBlank()) Int.MAX_VALUE else limit)) {
             profiles.put(JSONObject()
                 .put("profileId", profile.id)
                 .put("name", profile.displayName)
+                .put("group", profile.groupName)
+                .put("pinned", profile.pinned)
                 .put("current", profile.id == vm.currentProfileId.value)
                 .put("isDefault", profile.id ==
                     WebViewProfileManager.DEFAULT_PROFILE_ID)
                 .put("inScope", McpSettings.profileInScope(profile.id))
                 .put("locked", vm.mcpProfileLocked(profile.id)))
         }
-        return jsonResult(JSONObject()
+        val result = JSONObject()
             .put("currentProfileId", vm.currentProfileId.value)
-            .put("profiles", profiles))
+            .put("profiles", profiles)
+        if (query.isNotBlank()) {
+            result.put("query", query).put("count", matched.size)
+        }
+        return jsonResult(result)
     }
 
     private fun switchProfile(args: JSONObject): JSONObject {
@@ -1555,11 +1602,16 @@ object McpTools {
     }
 
     private fun waitFor(args: JSONObject): JSONObject {
+        // Compact canonical for wait_for_selector: selector+state.
+        if (args.optString("state").isNotBlank()) {
+            return waitForSelector(args)
+        }
         val tabId = resolveTabId(args)
         val selector = args.optString("selector")
         val text = args.optString("text")
-        if (selector.isBlank() && text.isBlank()) {
-            throw McpToolException("selector and/or text is required")
+        val url = args.optString("url")
+        if (selector.isBlank() && text.isBlank() && url.isBlank()) {
+            throw McpToolException("selector, text, and/or url is required")
         }
         val timeoutMs = args.optLong("timeoutMs", 10_000).coerceIn(500, 30_000)
         val checks = mutableListOf<String>()
@@ -1574,6 +1626,9 @@ object McpTools {
                 "||((document.body?(document.body.innerText||''):'').indexOf(${JSONObject.quote(text)})>=0)" +
                 "||((document.body?(document.body.textContent||''):'').indexOf(${JSONObject.quote(text)})>=0))"
         }
+        if (url.isNotBlank()) {
+            checks += "(location.href.indexOf(${JSONObject.quote(url)})>=0)"
+        }
         val script = "(function(){return {found:${checks.joinToString("&&")},url:location.href,title:document.title,readyState:document.readyState,bodyChildTags:document.body?Array.from(document.body.children).slice(0,20).map(function(c){return c.tagName.toLowerCase();}):[]};})()"
         val started = System.currentTimeMillis()
         while (true) {
@@ -1583,7 +1638,7 @@ object McpTools {
                 return jsonResult(result.put("elapsedMs", elapsed))
             }
             if (elapsed >= timeoutMs) {
-                throw McpToolException("wait_for timed out after ${timeoutMs}ms (selector/text not present). url=${result.optString("url")} title=${result.optString("title")} readyState=${result.optString("readyState")} bodyChildTags=${result.optJSONArray("bodyChildTags")}")
+                throw McpToolException("wait_for timed out after ${timeoutMs}ms (selector/text/url not present). url=${result.optString("url")} title=${result.optString("title")} readyState=${result.optString("readyState")} bodyChildTags=${result.optJSONArray("bodyChildTags")}")
             }
             Thread.sleep(250)
         }
@@ -1672,7 +1727,7 @@ object McpTools {
         }
         return jsonResult(JSONObject()
             .put("queued", true).put("domain", host).put("profileId", profileId)
-            .put("note", "Track progress with list_downloads."))
+            .put("note", "Track progress with download_manage action=list."))
     }
 
     private fun listDownloads(): JSONObject {
@@ -7486,7 +7541,7 @@ object McpTools {
     private fun downloadToAgent(args: JSONObject): JSONObject {
         val profileId = dataProfileId()
         val id = args.optLong("id", -1)
-        if (id < 0) throw McpToolException("id is required (from list_downloads)")
+        if (id < 0) throw McpToolException("id is required (from download_manage action=list)")
         val maxBytes = args.optLong("maxBytes", 5_242_880).coerceIn(1, 10_485_760)
         val vm = viewModel()
         val item = runBlocking { vm.repository.getDownloads(profileId).first() }
@@ -7523,15 +7578,8 @@ object McpTools {
         if (query.isBlank()) throw McpToolException("query is required")
         val limit = args.optInt("limit", 50).coerceIn(1, 100)
         val vm = viewModel()
-        val numeric = query.all { it.isDigit() }
-        val q = query.lowercase()
         val matched = vm.profiles.value.filter { profile ->
-            val name = profile.displayName
-            if (numeric) {
-                name == query || name.startsWith(query)
-            } else {
-                name.lowercase().contains(q) || profile.groupName.lowercase().contains(q)
-            }
+            McpBatch9.profileMatches(query, profile.displayName, profile.groupName)
         }
         val items = JSONArray()
         for (profile in matched.take(limit)) {
@@ -7547,5 +7595,545 @@ object McpTools {
         return jsonResult(JSONObject()
             .put("query", query).put("count", matched.size).put("profiles", items))
     }
+
+
+    // ---- Batch 9 tools + compact canonical modes ----
+    // Gates: scroll/highlight/userscript_run_once share the
+    // evaluate_js (interaction) opt-in; cookie_search shares the
+    // cookies opt-in; search tools follow their list siblings'
+    // scope/lock/private rules. Compact aliases above keep dispatching
+    // unlisted; canonical modes route to the same handlers.
+
+    private fun screenshotMode(args: JSONObject): JSONObject =
+        when (val mode = args.optString("mode").trim().lowercase()) {
+            "", "viewport" -> screenshot(args)
+            "element" -> screenshotElement(args)
+            "full_page" -> screenshotFullPage(args)
+            "grid" -> screenshotGrid(args)
+            else -> throw McpToolException(
+                "mode must be viewport|element|full_page|grid (got '$mode')")
+        }
+
+    private fun printToPdfMode(args: JSONObject): JSONObject =
+        when (val mode = args.optString("mode").trim().lowercase()) {
+            "", "file" -> printToPdf(args)
+            "dialog" -> pdfPrint(args)
+            else -> throw McpToolException(
+                "mode must be file|dialog (got '$mode')")
+        }
+
+    private fun scrollToElement(args: JSONObject): JSONObject {
+        requireInteractionOptIn("scroll_to_element")
+        val tabId = resolveTabId(args)
+        val selector = selectorArg(args)
+        val block = args.optString("block").trim().lowercase()
+            .ifBlank { "center" }
+        if (block !in setOf("start", "center", "end", "nearest")) {
+            throw McpToolException("block must be start|center|end|nearest")
+        }
+        val behavior = args.optString("behavior").trim().lowercase()
+            .ifBlank { "auto" }
+        if (behavior !in setOf("auto", "smooth")) {
+            throw McpToolException("behavior must be auto|smooth")
+        }
+        fun probe(scroll: Boolean): JSONObject = jsJson(tabId, """
+            (function(){var el=document.querySelector(${JSONObject.quote(selector)});
+            if(!el)return {found:false,error:'element not found'};
+            ${if (scroll) "el.scrollIntoView({block:${JSONObject.quote(block)},behavior:${JSONObject.quote(behavior)},inline:'nearest'});" else ""}
+            var r=el.getBoundingClientRect();var cs=getComputedStyle(el);
+            var visible=r.width>0&&r.height>0&&cs.visibility!=='hidden'&&
+              cs.display!=='none'&&r.bottom>0&&r.right>0&&
+              r.top<window.innerHeight&&r.left<window.innerWidth;
+            return {found:true,tag:el.tagName.toLowerCase(),
+              text:(el.innerText||el.textContent||'').trim().slice(0,200),
+              bounds:{x:Math.round(r.x),y:Math.round(r.y),
+                width:Math.round(r.width),height:Math.round(r.height)},
+              visible:visible,scrollX:window.scrollX,scrollY:window.scrollY,
+              innerWidth:window.innerWidth,innerHeight:window.innerHeight};})()
+        """.trimIndent())
+        var result = probe(scroll = true)
+        if (!result.optBoolean("found")) {
+            throw McpToolException(
+                "scroll_to_element failed: ${result.optString("error")}")
+        }
+        if (behavior == "smooth") {
+            Thread.sleep(500) // let the smooth scroll settle, then re-probe
+            result = probe(scroll = false)
+        }
+        return jsonResult(result.put("tabId", tabId)
+            .put("selector", selector).put("block", block)
+            .put("behavior", behavior)
+            .put("browserForeground", McpRegistry.activityResumed))
+    }
+
+    private fun highlightElement(args: JSONObject): JSONObject {
+        requireInteractionOptIn("highlight_element")
+        val tabId = resolveTabId(args)
+        val action = args.optString("action").trim().lowercase()
+            .ifBlank { "highlight" }
+        if (action == "clear") {
+            val result = jsJson(tabId, """
+                (function(){var old=document.getElementById('__skyMcpHighlight');
+                if(old){old.remove();return {cleared:true};}
+                return {cleared:false};})()
+            """.trimIndent())
+            return jsonResult(result.put("tabId", tabId).put("action", "clear"))
+        }
+        if (action != "highlight") {
+            throw McpToolException("action must be highlight|clear")
+        }
+        val selector = selectorArg(args)
+        val label = args.optString("label").trim().ifBlank { selector }
+            .take(120)
+        val durationMs = if (args.has("durationMs")) {
+            args.optLong("durationMs", 5_000).coerceIn(0, 30_000)
+        } else 5_000L
+        val result = jsJson(tabId, """
+            (function(){var el=document.querySelector(${JSONObject.quote(selector)});
+            if(!el)return {highlighted:false,error:'element not found'};
+            var old=document.getElementById('__skyMcpHighlight');
+            if(old)old.remove();
+            el.scrollIntoView({block:'center',inline:'nearest'});
+            var r=el.getBoundingClientRect();
+            var box=document.createElement('div');
+            box.id='__skyMcpHighlight';
+            box.style.cssText='position:absolute;z-index:2147483647;'+
+              'pointer-events:none;border:3px solid #ff2d78;'+
+              'background:rgba(255,45,120,0.12);border-radius:4px;'+
+              'box-sizing:border-box';
+            box.style.left=(r.x+window.scrollX-3)+'px';
+            box.style.top=(r.y+window.scrollY-3)+'px';
+            box.style.width=(r.width+6)+'px';
+            box.style.height=(r.height+6)+'px';
+            var tag=document.createElement('div');
+            tag.textContent=${JSONObject.quote(label)};
+            tag.style.cssText='position:absolute;left:-3px;top:-26px;'+
+              'background:#ff2d78;color:#fff;font:12px sans-serif;'+
+              'padding:2px 8px;border-radius:4px;white-space:nowrap;'+
+              'max-width:80vw;overflow:hidden;text-overflow:ellipsis';
+            box.appendChild(tag);
+            (document.body||document.documentElement).appendChild(box);
+            var dur=$durationMs;
+            if(dur>0)setTimeout(function(){box.remove();},dur);
+            var cs=getComputedStyle(el);
+            var visible=r.width>0&&r.height>0&&cs.visibility!=='hidden'&&
+              cs.display!=='none';
+            return {highlighted:true,tag:el.tagName.toLowerCase(),
+              text:(el.innerText||el.textContent||'').trim().slice(0,200),
+              bounds:{x:Math.round(r.x),y:Math.round(r.y),
+                width:Math.round(r.width),height:Math.round(r.height)},
+              visible:visible};})()
+        """.trimIndent())
+        if (!result.optBoolean("highlighted")) {
+            throw McpToolException(
+                "highlight_element failed: ${result.optString("error")}")
+        }
+        return jsonResult(result.put("tabId", tabId)
+            .put("selector", selector).put("label", label)
+            .put("durationMs", durationMs)
+            .put("browserForeground", McpRegistry.activityResumed)
+            .put("note", "Outline + label overlay in the page; visible " +
+                "to the user while Sky is foreground. Auto-clears after " +
+                "durationMs (0 = until action=clear)."))
+    }
+
+    private fun tabSearch(args: JSONObject): JSONObject {
+        val query = args.optString("query").trim()
+        if (query.isBlank()) throw McpToolException("query is required")
+        val limit = args.optInt("limit", 50).coerceIn(1, 100)
+        val vm = viewModel()
+        val allowPrivate = McpSettings.state.value.allowPrivateTabs
+        val items = JSONArray()
+        var matched = 0
+        var skippedLocked = 0
+        for (profile in vm.profiles.value) {
+            if (!McpSettings.profileInScope(profile.id)) continue
+            if (vm.mcpProfileLocked(profile.id)) { skippedLocked++; continue }
+            val tabs = if (profile.id == vm.currentProfileId.value) {
+                vm.currentTabs.value
+            } else {
+                runBlocking {
+                    vm.repository.getTabsForProfile(profile.id).first()
+                }
+            }
+            for (tab in tabs) {
+                if (tab.isPrivate && !allowPrivate) continue
+                val active = vm.activeTabState.value
+                    ?.takeIf { it.id == tab.id }
+                val title = active?.title ?: tab.title
+                val url = active?.url ?: tab.url
+                if (!McpBatch9.tabMatches(query, title, url)) continue
+                matched++
+                if (items.length() < limit) {
+                    items.put(JSONObject()
+                        .put("tabId", tab.id)
+                        .put("profileId", tab.profileId)
+                        .put("profileName", profile.displayName)
+                        .put("url", url).put("title", title)
+                        .put("active", tab.id == vm.activeTabId.value)
+                        .put("private", tab.isPrivate)
+                        .put("loaded", McpRegistry.tab(tab.id) != null))
+                }
+            }
+        }
+        return jsonResult(JSONObject()
+            .put("query", query).put("matched", matched)
+            .put("skippedLockedProfiles", skippedLocked)
+            .put("browserForeground", McpRegistry.activityResumed)
+            .put("tabs", items)
+            .put("note", "Tabs across MCP-scoped profiles; locked " +
+                "profiles skipped, private tabs excluded unless opted in."))
+    }
+
+    private fun bookmarkSearch(args: JSONObject): JSONObject {
+        val profileId = dataProfileId()
+        val query = args.optString("query").trim()
+        if (query.isBlank()) throw McpToolException("query is required")
+        val limit = args.optInt("limit", 50).coerceIn(1, 200)
+        val vm = viewModel()
+        val items = JSONArray()
+        var matched = 0
+        for (item in runBlocking { vm.repository.getBookmarks(profileId).first() }) {
+            if (!McpBatch9.bookmarkMatches(
+                    query, item.title, item.url, item.folderName)) continue
+            matched++
+            if (items.length() < limit) {
+                items.put(JSONObject()
+                    .put("id", item.id).put("url", item.url)
+                    .put("title", item.title)
+                    .put("folderName", item.folderName)
+                    .put("createdAt", item.createdAt))
+            }
+        }
+        return jsonResult(JSONObject()
+            .put("profileId", profileId).put("query", query)
+            .put("matched", matched).put("bookmarks", items))
+    }
+
+    private fun cookieSearch(args: JSONObject): JSONObject {
+        requireCookiesOptIn()
+        val query = args.optString("query").trim()
+        if (query.isBlank()) {
+            throw McpToolException(
+                "query is required (cookie_search never dumps the whole jar)")
+        }
+        val profileId = cookieProfileId(args)
+        val limit = args.optInt("limit", 50).coerceIn(1, 200)
+        val vm = viewModel()
+        // Android CookieManager has no enumerate-all API: candidate
+        // hosts come from the profile's visited hosts + history +
+        // bookmarks + tabs (same host source as profile bundles).
+        val hosts = LinkedHashSet<String>()
+        // Preserve the exact host (www. included): host-only cookies
+        // for www.example.com are invisible at example.com.
+        fun hostOf(url: String): String? = runCatching {
+            java.net.URI(url.trim()).host?.lowercase()
+        }.getOrNull()?.ifBlank { null }
+        runBlocking {
+            vm.repository.getVisitedHosts(profileId)
+                .forEach { hosts += it.host.lowercase() }
+            vm.repository.getHistory(profileId).first()
+                .forEach { hostOf(it.url)?.let(hosts::add) }
+            vm.repository.getBookmarks(profileId).first()
+                .forEach { hostOf(it.url)?.let(hosts::add) }
+            vm.repository.getTabsForProfile(profileId).first()
+                .forEach { hostOf(it.url)?.let(hosts::add) }
+        }
+        // Domain-matching hosts first, then the rest (name matches
+        // require scanning every known host).
+        val ordered = hosts.sortedByDescending {
+            it.contains(query.lowercase())
+        }
+        val scanCap = 300
+        val scanned = ordered.take(scanCap)
+        val entries = onMain {
+            val manager = WebViewProfileManager
+                .cookieManagerForCreating(appContext(), profileId)
+            manager.flush()
+            com.sky.browser.data.ProfileBundle
+                .collectCookies(manager, scanned.toSet())
+        }
+        val items = JSONArray()
+        var matched = 0
+        val seen = HashSet<String>()
+        for (entry in entries) {
+            if (!seen.add(entry.host + "\n" + entry.name)) continue
+            if (!McpBatch9.cookieMatches(query, entry.name, entry.host)) {
+                continue
+            }
+            matched++
+            if (items.length() < limit) {
+                items.put(JSONObject()
+                    .put("name", entry.name)
+                    .put("value", entry.value)
+                    // domain = queried host; the cookie's Domain
+                    // attribute itself is not exposed by Android.
+                    .put("domain", entry.host)
+                    .put("path", JSONObject.NULL)
+                    .put("secure", entry.secure)
+                    .put("httpOnly", JSONObject.NULL)
+                    .put("sameSite", JSONObject.NULL)
+                    .put("expirationDate", JSONObject.NULL)
+                    .put("session", JSONObject.NULL))
+            }
+        }
+        return jsonResult(JSONObject()
+            .put("profileId", profileId).put("query", query)
+            .put("matched", matched)
+            .put("scannedHosts", scanned.size)
+            .put("knownHosts", hosts.size)
+            .put("hostsTruncated", hosts.size > scanCap)
+            .put("cookies", items)
+            .put("note", "Searched known hosts only (visited/history/" +
+                "bookmarks/tabs); Android exposes cookie name=value " +
+                "per host, attributes are null except domain=queried " +
+                "host and secure=inferred https-only visibility."))
+    }
+
+    private fun ocrRegion(args: JSONObject): JSONObject {
+        for (field in listOf("x", "y", "width", "height")) {
+            if (!args.has(field)) {
+                throw McpToolException("$field is required (image px)")
+            }
+        }
+        val tabId = resolveTabId(args)
+        val bitmap = captureBitmap(tabId, maxWidth = 1440)
+        try {
+            val cropRect = McpBatch9.clampCrop(
+                bitmap.width, bitmap.height,
+                args.optInt("x"), args.optInt("y"),
+                args.optInt("width"), args.optInt("height")
+            ) ?: throw McpToolException(
+                "Region x=${args.optInt("x")} y=${args.optInt("y")} " +
+                    "width=${args.optInt("width")} " +
+                    "height=${args.optInt("height")} does not overlap " +
+                    "the ${bitmap.width}x${bitmap.height} screenshot " +
+                    "(coordinates are screenshot image px).")
+            val crop = Bitmap.createBitmap(
+                bitmap, cropRect[0], cropRect[1], cropRect[2], cropRect[3])
+            try {
+                val region = JSONObject()
+                    .put("x", cropRect[0]).put("y", cropRect[1])
+                    .put("width", cropRect[2]).put("height", cropRect[3])
+                val text = McpOcr.recognize(crop)
+                    ?: return jsonResult(JSONObject()
+                        .put("available", false)
+                        .put("engine", McpOcr.engineName())
+                        .put("text", "")
+                        .put("region", region)
+                        .put("imageWidth", bitmap.width)
+                        .put("imageHeight", bitmap.height)
+                        .put("browserForeground",
+                            McpRegistry.activityResumed)
+                        .put("steps", McpOcr.unavailableSteps())
+                        .put("note", McpOcr.unavailableSteps()))
+                val cap = args.optInt("maxChars", 50_000)
+                    .coerceIn(1, 200_000)
+                return jsonResult(JSONObject()
+                    .put("available", true)
+                    .put("engine", McpOcr.engineName())
+                    .put("region", region)
+                    .put("imageWidth", bitmap.width)
+                    .put("imageHeight", bitmap.height)
+                    .put("browserForeground", McpRegistry.activityResumed)
+                    .put("text", text.take(cap))
+                    .put("truncated", text.length > cap)
+                    .put("chars", text.length))
+            } finally {
+                crop.recycle()
+            }
+        } finally {
+            bitmap.recycle()
+        }
+    }
+
+    private fun userscriptRunOnce(args: JSONObject): JSONObject {
+        requireInteractionOptIn("userscript_run_once")
+        val code = args.optString("code")
+        if (code.isBlank()) throw McpToolException("code is required")
+        if (code.length > 500_000) {
+            throw McpToolException("Script exceeds 500000 chars.")
+        }
+        val tabId = resolveTabId(args)
+        val vm = viewModel()
+        val tab = vm.currentTabs.value.firstOrNull { it.id == tabId }
+            ?: vm.normalTabs.value.firstOrNull { it.id == tabId }
+        val meta = com.sky.browser.userscripts.UserScriptMetadataParser
+            .parse(code)
+        // Grant gate: GM_cookie exists only when the code declares
+        // @grant GM_cookie AND the MCP cookies opt-in is on AND the
+        // tab profile is in scope/unlocked/non-private. The snapshot
+        // is the current site's cookies only (same-host rule as the
+        // installed-script GM_cookie backend).
+        val cookieGrantDeclared = McpBatch9.hasCookieGrant(meta.grants)
+        val cookiesOptIn = McpSettings.state.value.allowCookies
+        var cookieSnapshot = JSONArray()
+        var cookieHost: String? = null
+        if (cookieGrantDeclared && cookiesOptIn && tab != null &&
+            !tab.isPrivate &&
+            McpSettings.profileInScope(tab.profileId) &&
+            !vm.mcpProfileLocked(tab.profileId)
+        ) {
+            val url = vm.activeTabState.value?.takeIf { it.id == tabId }
+                ?.url ?: tab.url
+            cookieHost = runCatching { requireCookieUrl(url) }.getOrNull()
+            if (cookieHost != null) {
+                val cookies = onMain {
+                    val manager = WebViewProfileManager
+                        .cookieManagerForCreating(appContext(), tab.profileId)
+                    manager.flush()
+                    UserScriptCookies.parseCookieHeader(
+                        manager.getCookie(url))
+                }
+                cookieSnapshot = JSONArray().also { arr ->
+                    cookies.forEach { cookie ->
+                        arr.put(JSONObject()
+                            .put("name", cookie.name)
+                            .put("value", cookie.value)
+                            .put("domain", cookieHost))
+                    }
+                }
+            }
+        }
+        val cookieAvailable = cookieHost != null
+        // Code is embedded in the page evaluation only; it is never
+        // echoed in the result and never written to the MCP log
+        // (call() records tool/result/domain/title only).
+        val script = """
+            (function(){
+              var __cookieAvailable = $cookieAvailable;
+              var __cookies = $cookieSnapshot;
+              var GM_info = {script:{name:${JSONObject.quote(meta.name)},
+                version:${JSONObject.quote(meta.version)},
+                grant:${JSONArray(meta.grants)}},
+                scriptHandler:'Sky Browser (run once)',version:'1.0'};
+              function GM_log(){try{console.log.apply(console,arguments);}catch(e){}}
+              function GM_addStyle(css){
+                var el=document.createElement('style');
+                el.textContent=css;
+                (document.head||document.documentElement).appendChild(el);
+                return el;}
+              function GM_cookie(action,details,callback){
+                if(!__cookieAvailable){
+                  var e='GM_cookie requires @grant GM_cookie and the '+
+                    'MCP cookies opt-in (current site only)';
+                  if(callback){callback(null,e);return;}
+                  throw new Error(e);}
+                if(action==='list'){
+                  var name=details&&details.name;
+                  var out=__cookies.filter(function(c){
+                    return !name||c.name===name;});
+                  if(callback)callback(out);
+                  return out;}
+                var e2='GM_cookie '+action+' is not supported in '+
+                  'userscript_run_once; install via userscript_manage';
+                if(callback){callback(null,e2);return;}
+                throw new Error(e2);}
+              var GM={info:GM_info,log:GM_log,addStyle:GM_addStyle,
+                cookie:function(details){
+                  return new Promise(function(resolve,reject){
+                    GM_cookie('list',details||{},function(cookies,error){
+                      if(error)reject(new Error(error));
+                      else resolve(cookies);});});}};
+              var unsafeWindow=window;
+              return (function(){
+            $code
+              })();
+            })()
+        """.trimIndent()
+        val payload = try {
+            runJs(tabId, script)
+        } catch (e: McpToolException) {
+            // Never let a page error echo script source back.
+            throw McpToolException(
+                "userscript_run_once failed: " +
+                    (e.message ?: "error").take(300))
+        }
+        val resultValue: Any = runCatching { JSONObject(payload) }
+            .getOrElse {
+                runCatching { JSONArray(payload) }.getOrElse {
+                    payload.take(50_000)
+                }
+            }
+        return jsonResult(JSONObject()
+            .put("ran", true)
+            .put("name", meta.name)
+            .put("version", meta.version)
+            .put("grants", JSONArray(meta.grants.take(50)))
+            .put("cookieGrantDeclared", cookieGrantDeclared)
+            .put("cookiesOptIn", cookiesOptIn)
+            .put("gmCookieAvailable", cookieAvailable)
+            .put("codeChars", code.length)
+            .put("result", resultValue)
+            .put("note", "Ran once in the tab, not installed/persisted; " +
+                "code is never echoed or logged. GM_cookie list is " +
+                "current-site only and needs @grant GM_cookie plus " +
+                "the cookies opt-in; set/delete need an installed " +
+                "script via userscript_manage."))
+    }
+
+    private fun pageTextDiff(args: JSONObject): JSONObject {
+        val action = args.optString("action", "compare").lowercase()
+        val label = args.optString("label", "default").trim()
+            .ifBlank { "default" }.take(80)
+        fun currentText(tabId: String): String {
+            val raw = runJs(tabId,
+                "((document.body ? (document.body.innerText || " +
+                    "document.body.textContent || '') : '')" +
+                    ").slice(0, ${McpBatch9.MAX_TEXT_BASELINE_CHARS})")
+            return runCatching {
+                JSONObject("{\"v\":$raw}").optString("v")
+            }.getOrDefault(raw)
+        }
+        return when (action) {
+            "list" -> jsonResult(JSONObject()
+                .put("labels", JSONArray(McpBatch9.textBaselineLabels())))
+            "delete" -> jsonResult(JSONObject().put("label", label)
+                .put("deleted", McpBatch9.removeTextBaseline(label)))
+            "capture" -> {
+                val tabId = resolveTabId(args)
+                val text = currentText(tabId)
+                if (!McpBatch9.putTextBaseline(label, text)) {
+                    throw McpToolException(
+                        "At most ${McpBatch9.MAX_TEXT_BASELINES} " +
+                            "baselines; delete one first.")
+                }
+                jsonResult(JSONObject().put("label", label)
+                    .put("captured", true)
+                    .put("chars", text.length)
+                    .put("lines", text.lines().count { it.isNotBlank() })
+                    .put("note", "Baseline is in-memory, cleared on " +
+                        "MCP stop."))
+            }
+            "compare" -> {
+                val baseline = McpBatch9.textBaseline(label)
+                    ?: throw McpToolException(
+                        "No baseline '$label'; action=capture first.")
+                val tabId = resolveTabId(args)
+                val diff = McpBatch9.diffLines(
+                    baseline, currentText(tabId),
+                    cap = args.optInt("limit", 100).coerceIn(0, 1000))
+                jsonResult(JSONObject().put("label", label)
+                    .put("identical", diff.addedCount == 0 &&
+                        diff.removedCount == 0)
+                    .put("addedCount", diff.addedCount)
+                    .put("removedCount", diff.removedCount)
+                    .put("unchangedCount", diff.unchangedCount)
+                    .put("baselineLines", diff.baselineLines)
+                    .put("currentLines", diff.currentLines)
+                    .put("addedLines", JSONArray(diff.addedLines))
+                    .put("removedLines", JSONArray(diff.removedLines))
+                    .put("linesTruncated",
+                        diff.addedLines.size < diff.addedCount ||
+                            diff.removedLines.size < diff.removedCount)
+                    .put("inputTruncated", diff.truncated)
+                    .put("note", "Line multiset diff (order-insensitive, " +
+                        "duplicates counted, blank lines ignored)."))
+            }
+            else -> throw McpToolException(
+                "action must be capture|compare|list|delete")
+        }
+    }
+
 
 }

@@ -22,13 +22,13 @@ class McpUnitTest {
                 "get_page_text", "get_html", "screenshot", "evaluate_js",
                 "list_profiles", "switch_profile", "get_cookies", "set_cookies",
                 "activate_tab", "click", "type_text", "scroll", "wait_for",
-                "query_selector", "find_in_page", "download", "list_downloads",
-                "upload_file", "list_history", "delete_history",
-                "list_bookmarks", "add_bookmark", "delete_bookmark",
+                "query_selector", "find_in_page", "download",
+                "upload_file", "list_history",
+                "list_bookmarks", "add_bookmark",
                 "network_log", "console_log",
                 "press_key", "hover", "drag", "select_option", "set_checked",
                 "get_attribute", "set_attribute", "get_storage", "set_storage",
-                "remove_storage", "clear_storage", "pdf_print", "reader_mode",
+                "remove_storage", "clear_storage", "reader_mode",
                 "translate", "block_domain", "unblock_domain",
                 "list_blocked_domains", "set_proxy", "set_user_agent", "clear_data",
                 "get_text_content", "inner_html", "wait_for_navigation",
@@ -37,7 +37,7 @@ class McpUnitTest {
                 "set_clipboard", "dialog_handle", "frame_query",
                 "shadow_dom_query", "performance_metrics",
                 "accessibility_tree", "save_page",
-                "screenshot_element", "screenshot_full_page", "record_video",
+                "record_video",
                 "har_export", "websocket_log", "service_worker",
                 "cache_storage", "indexeddb", "permission_state",
                 "device_info", "print_to_pdf", "find_elements", "assert",
@@ -50,15 +50,17 @@ class McpUnitTest {
                 "extract_metadata", "form_fill", "swipe", "zoom",
                 "media_control", "download_manage", "tab_duplicate",
                 "selection", "http_request", "ssl_info",
-                "create_profile", "delete_profile", "rename_profile",
+                "create_profile", "rename_profile",
                 "clone_profile", "userscript_manage", "element_picker",
                 "named_session", "screenshot_diff", "ocr_screenshot", "bulk_action",
-                "page_snapshot", "wait_for_selector", "screenshot_grid",
-                "download_to_agent", "profile_search"
+                "page_snapshot", "download_to_agent",
+                "scroll_to_element", "highlight_element", "tab_search",
+                "bookmark_search", "cookie_search", "ocr_region",
+                "userscript_run_once", "page_text_diff"
             ),
             names
         )
-        assertEquals(125, names.size)
+        assertEquals(123, names.size)
     }
 
     @Test
@@ -577,5 +579,101 @@ class McpUnitTest {
         assertNull(McpSettings.validPort("abc"))
         assertNull(McpSettings.validPort(""))
         assertNull(McpSettings.validPort(null))
+    }
+
+    @Test
+    fun compactAliasesUnlistedButRegistered() {
+        // Batch-9 compaction: 125 + 8 new - 10 unlisted = 123 listed.
+        // The 10 old names must stay out of tools/list (dispatch
+        // aliases are verified e2e; here we pin the registry).
+        val names = McpServer.toolNames()
+        assertEquals(10, McpBatch9.COMPACT_ALIASES.size)
+        for (alias in McpBatch9.COMPACT_ALIASES) {
+            assertTrue("$alias must not be listed", alias !in names)
+        }
+        for (tool in listOf(
+            "scroll_to_element", "highlight_element", "tab_search",
+            "bookmark_search", "cookie_search", "ocr_region",
+            "userscript_run_once", "page_text_diff",
+            // canonical compact targets stay listed
+            "print_to_pdf", "wait_for", "screenshot", "list_profiles",
+            "download_manage", "bulk_action"
+        )) {
+            assertTrue("$tool must be listed", tool in names)
+        }
+        assertEquals(names.size, names.toSet().size)
+    }
+
+    @Test
+    fun batch9SearchMatching() {
+        // Profile: numeric = exact/prefix name, never id hex.
+        assertTrue(McpBatch9.profileMatches("1", "1", ""))
+        assertTrue(McpBatch9.profileMatches("1", "12 work", ""))
+        assertTrue(!McpBatch9.profileMatches("1", "work 1", ""))
+        assertTrue(McpBatch9.profileMatches("pers", "Personal", ""))
+        assertTrue(McpBatch9.profileMatches("WORK", "x", "Work group"))
+        assertTrue(!McpBatch9.profileMatches("", "Personal", ""))
+        // Tab/bookmark/cookie substring, case-insensitive.
+        assertTrue(McpBatch9.tabMatches("example", "Example Domain", "https://x.test/"))
+        assertTrue(McpBatch9.tabMatches("EXAMPLE.COM", "t", "https://example.com/"))
+        assertTrue(!McpBatch9.tabMatches("nope", "t", "https://example.com/"))
+        assertTrue(McpBatch9.bookmarkMatches("docs", "t", "https://x.test/", "Docs"))
+        assertTrue(McpBatch9.cookieMatches("sess", "session_id", "example.com"))
+        assertTrue(McpBatch9.cookieMatches("example", "a", "www.example.com"))
+        assertTrue(!McpBatch9.cookieMatches("", "a", "example.com"))
+    }
+
+    @Test
+    fun batch9TextDiff() {
+        val diff = McpBatch9.diffLines(
+            "alpha\nbeta\nbeta\n\ngamma",
+            "beta\nalpha\ndelta\ndelta"
+        )
+        assertEquals(2, diff.addedCount) // delta x2
+        assertEquals(2, diff.removedCount) // beta copy + gamma
+        assertEquals(2, diff.unchangedCount) // alpha + one beta
+        assertEquals(listOf("delta", "delta"), diff.addedLines)
+        assertEquals(listOf("beta", "gamma"), diff.removedLines)
+        assertEquals(4, diff.baselineLines)
+        assertEquals(4, diff.currentLines)
+        // Identical + cap behaviour.
+        val same = McpBatch9.diffLines("a\nb", "b\na")
+        assertEquals(0, same.addedCount)
+        assertEquals(0, same.removedCount)
+        val capped = McpBatch9.diffLines("", "x\ny\nz", cap = 2)
+        assertEquals(3, capped.addedCount)
+        assertEquals(2, capped.addedLines.size)
+    }
+
+    @Test
+    fun batch9CropAndGrant() {
+        assertEquals(
+            listOf(10, 20, 100, 50),
+            McpBatch9.clampCrop(720, 1024, 10, 20, 100, 50)!!.toList())
+        // Partially outside: clamped to the intersection.
+        assertEquals(
+            listOf(0, 0, 50, 30),
+            McpBatch9.clampCrop(720, 1024, -50, -20, 100, 50)!!.toList())
+        assertEquals(
+            listOf(700, 1000, 20, 24),
+            McpBatch9.clampCrop(720, 1024, 700, 1000, 100, 100)!!.toList())
+        assertNull(McpBatch9.clampCrop(720, 1024, 800, 0, 10, 10))
+        assertNull(McpBatch9.clampCrop(720, 1024, 0, 0, 0, 10))
+        assertTrue(McpBatch9.hasCookieGrant(listOf("GM_cookie")))
+        assertTrue(McpBatch9.hasCookieGrant(listOf("GM.cookie")))
+        assertTrue(!McpBatch9.hasCookieGrant(listOf("GM_setValue")))
+        assertTrue(!McpBatch9.hasCookieGrant(listOf("none", "GM_cookie")))
+        assertTrue(!McpBatch9.hasCookieGrant(emptyList()))
+    }
+
+    @Test
+    fun batch9TextBaselines() {
+        McpBatch9.clearTextBaselines()
+        assertTrue(McpBatch9.putTextBaseline("a", "hello"))
+        assertEquals("hello", McpBatch9.textBaseline("a"))
+        assertEquals(listOf("a"), McpBatch9.textBaselineLabels())
+        assertTrue(McpBatch9.removeTextBaseline("a"))
+        assertNull(McpBatch9.textBaseline("a"))
+        McpBatch9.clearTextBaselines()
     }
 }
