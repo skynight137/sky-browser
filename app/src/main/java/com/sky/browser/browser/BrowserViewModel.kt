@@ -42,7 +42,11 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     companion object {
         /** ~5 MB of bookmark HTML/JSON is far beyond any real collection. */
         const val MAX_BOOKMARK_IMPORT_CHARS = 5_000_000
+        /** data: URLs already sit in memory as a string; cap stays small. */
         const val MAX_INLINE_DOWNLOAD_BYTES = 32L * 1024 * 1024
+        /** blob: downloads stream chunk-by-chunk to a temp file, so the cap
+         *  only bounds disk use — APK-sized files must fit. */
+        const val MAX_BLOB_DOWNLOAD_BYTES = 512L * 1024 * 1024
     }
 
     private val context: Context get() = getApplication()
@@ -2933,9 +2937,13 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 originatingTabId = originatingTabId,
                 originatingProfileId = originatingProfileId,
                 isPrivateOrigin = isPrivateOrigin,
-                filename = URLUtil.guessFileName(
-                    url.substringBefore('?').ifBlank { url },
-                    contentDisposition, resolvedMime
+                filename = DownloadFilenameResolver.resolve(
+                    suggestedName = URLUtil.guessFileName(
+                        url.substringBefore('?').ifBlank { url },
+                        contentDisposition, resolvedMime
+                    ),
+                    contentDisposition = contentDisposition,
+                    mimeType = resolvedMime
                 ),
                 sizeBytes = DownloadConfirmGate.estimatedSizeBytes(url, contentLength),
                 sourceLabel = DownloadConfirmGate.sourceLabel(url),
@@ -2988,10 +2996,14 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         }
         val cookieProfileId = recordProfileId
         val resolvedMimeType = mimetype.ifBlank { "application/octet-stream" }
-        val filename = URLUtil.guessFileName(
-            url.substringBefore('?').ifBlank { url },
-            contentDisposition,
-            resolvedMimeType
+        val filename = DownloadFilenameResolver.resolve(
+            suggestedName = URLUtil.guessFileName(
+                url.substringBefore('?').ifBlank { url },
+                contentDisposition,
+                resolvedMimeType
+            ),
+            contentDisposition = contentDisposition,
+            mimeType = resolvedMimeType
         )
 
         // data: URLs are decoded and saved directly; DownloadManager and
@@ -3017,6 +3029,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                     WebViewAction.ExtractBlobDownload(
                         blobUrl = url,
                         filename = filename,
+                        contentDisposition = contentDisposition,
                         mimeType = resolvedMimeType,
                         recordProfileId = recordProfileId,
                         isPrivate = isPrivate,
@@ -3165,16 +3178,24 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    /** Called by the WebView blob-extraction bridge with a data: URL result. */
-    fun onBlobDownloadExtracted(
-        dataUrl: String?,
+    /**
+     * Called by the WebView blob bridge once the chunked transfer settles.
+     * On success [tempFile] holds the complete blob (ownership passes here
+     * and the file is always deleted after saving); on failure it is null
+     * and the bridge already cleaned up its partial file.
+     */
+    fun onBlobDownloadFile(
+        tempFile: java.io.File?,
+        suggestedName: String?,
+        blobMimeType: String?,
         filename: String,
+        contentDisposition: String,
         mimeType: String,
         recordProfileId: String,
         isPrivate: Boolean,
         error: String? = null
     ) {
-        if (dataUrl.isNullOrBlank()) {
+        if (tempFile == null) {
             Toast.makeText(
                 context,
                 "Blob download failed: ${error ?: "page could not provide the file"}",
@@ -3182,7 +3203,73 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             ).show()
             return
         }
-        saveDataUrlDownload(dataUrl, filename, mimeType, recordProfileId, isPrivate)
+        // The blob's own type is the truth; the download listener's MIME is
+        // often a generic octet-stream placeholder for blob: URLs.
+        val effectiveMime = when {
+            !DownloadFilenameResolver.isGenericMime(blobMimeType) ->
+                DownloadFilenameResolver.normalizeMime(blobMimeType)
+            !DownloadFilenameResolver.isGenericMime(mimeType) ->
+                DownloadFilenameResolver.normalizeMime(mimeType)
+            else -> "application/octet-stream"
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val head = ByteArray(16)
+                val headLength = tempFile.inputStream().use { it.read(head) }
+                    .coerceAtLeast(0)
+                val zipEntries = if (
+                    headLength >= 4 && head[0] == 0x50.toByte() && head[1] == 0x4B.toByte()
+                ) {
+                    runCatching {
+                        java.util.zip.ZipFile(tempFile).use { zip ->
+                            zip.entries().toList().map { it.name }
+                        }
+                    }.getOrNull()
+                } else {
+                    null
+                }
+                val resolvedName = DownloadFilenameResolver.resolve(
+                    suggestedName = suggestedName ?: filename,
+                    contentDisposition = contentDisposition,
+                    mimeType = effectiveMime,
+                    head = head.copyOf(headLength),
+                    zipEntryNames = zipEntries
+                )
+                val saved = tempFile.inputStream().use { input ->
+                    writeToPublicDownloads(input, resolvedName, effectiveMime)
+                } ?: throw IllegalStateException("Could not write to Downloads")
+                repository.recordDownload(
+                    profileId = recordProfileId,
+                    url = "blob:",
+                    filename = saved.second,
+                    mimeType = effectiveMime,
+                    sizeBytes = tempFile.length(),
+                    uri = saved.first,
+                    status = "COMPLETED"
+                )
+                withContext(Dispatchers.Main) {
+                    Toast.makeText(
+                        context,
+                        if (isPrivate) {
+                            "Saved ${saved.second} to public Downloads"
+                        } else {
+                            "Downloaded ${saved.second}"
+                        },
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            } catch (e: Exception) {
+                withContext(Dispatchers.Main) {
+                    Toast.makeText(
+                        context,
+                        "Blob download failed: ${e.message}",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            } finally {
+                try { tempFile.delete() } catch (_: Throwable) { }
+            }
+        }
     }
 
     private suspend fun saveBytesDownload(
@@ -3193,36 +3280,48 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         recordProfileId: String,
         isPrivate: Boolean
     ) {
-        val savedUri = writeToPublicDownloads(bytes, filename, mimeType)
-            ?: throw IllegalStateException("Could not write to Downloads")
+        val resolvedName = DownloadFilenameResolver.resolve(
+            suggestedName = filename,
+            mimeType = mimeType,
+            head = bytes.copyOf(minOf(bytes.size, 16))
+        )
+        val saved = writeToPublicDownloads(
+            java.io.ByteArrayInputStream(bytes), resolvedName, mimeType
+        ) ?: throw IllegalStateException("Could not write to Downloads")
         repository.recordDownload(
             profileId = recordProfileId,
             url = sourceUrl,
-            filename = filename,
+            filename = saved.second,
             mimeType = mimeType,
             sizeBytes = bytes.size.toLong(),
-            uri = savedUri,
+            uri = saved.first,
             status = "COMPLETED"
         )
         withContext(Dispatchers.Main) {
             Toast.makeText(
                 context,
                 if (isPrivate) {
-                    "Saved $filename to public Downloads"
+                    "Saved ${saved.second} to public Downloads"
                 } else {
-                    "Downloaded $filename"
+                    "Downloaded ${saved.second}"
                 },
                 Toast.LENGTH_LONG
             ).show()
         }
     }
 
+    /**
+     * Streams [input] into public Downloads. Returns (uri, actualName) —
+     * the actual name matters: MediaStore renames duplicates to
+     * "name (1).ext" and the download record must match the real file.
+     * Pre-Q writes pick a unique name instead of overwriting.
+     */
     private fun writeToPublicDownloads(
-        bytes: ByteArray,
+        input: java.io.InputStream,
         filename: String,
         mimeType: String
-    ): String? {
-        val safeName = filename.replace(Regex("[\\\\/:*?\"<>|]"), "_").ifBlank { "download" }
+    ): Pair<String, String>? {
+        val safeName = DownloadFilenameResolver.sanitize(filename)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val values = ContentValues().apply {
                 put(MediaStore.Downloads.DISPLAY_NAME, safeName)
@@ -3234,19 +3333,43 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 MediaStore.Downloads.EXTERNAL_CONTENT_URI,
                 values
             ) ?: return null
-            context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
-                ?: return null
+            try {
+                context.contentResolver.openOutputStream(uri)?.use { output ->
+                    input.copyTo(output)
+                } ?: run {
+                    context.contentResolver.delete(uri, null, null)
+                    return null
+                }
+            } catch (e: Exception) {
+                // Never leave a pending half-file behind on failure.
+                runCatching { context.contentResolver.delete(uri, null, null) }
+                throw e
+            }
             values.clear()
             values.put(MediaStore.Downloads.IS_PENDING, 0)
             context.contentResolver.update(uri, values, null, null)
-            return uri.toString()
+            val actualName = runCatching {
+                context.contentResolver.query(
+                    uri, arrayOf(MediaStore.Downloads.DISPLAY_NAME), null, null, null
+                )?.use { cursor ->
+                    if (cursor.moveToFirst()) cursor.getString(0) else null
+                }
+            }.getOrNull()?.takeIf { it.isNotBlank() } ?: safeName
+            return uri.toString() to actualName
         }
         @Suppress("DEPRECATION")
         val dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
         if (!dir.exists()) dir.mkdirs()
-        val file = java.io.File(dir, safeName)
-        file.writeBytes(bytes)
-        return Uri.fromFile(file).toString()
+        val existing = dir.list()?.toSet() ?: emptySet()
+        val unique = DownloadFilenameResolver.uniqueName(safeName, existing)
+        val file = java.io.File(dir, unique)
+        try {
+            file.outputStream().use { output -> input.copyTo(output) }
+        } catch (e: Exception) {
+            try { file.delete() } catch (_: Throwable) { }
+            throw e
+        }
+        return Uri.fromFile(file).toString() to unique
     }
 
     // Privacy Shield Whitelist Toggle
@@ -3435,6 +3558,7 @@ sealed class WebViewAction {
     data class ExtractBlobDownload(
         val blobUrl: String,
         val filename: String,
+        val contentDisposition: String = "",
         val mimeType: String,
         val recordProfileId: String,
         val isPrivate: Boolean,
