@@ -888,6 +888,10 @@ private fun extractBlobDownload(
         )
     }
 
+    // Local functions cannot forward-reference each other, and poll /
+    // schedulePoll are mutually recursive, so poll is a lateinit lambda.
+    lateinit var poll: () -> Unit
+
     fun schedulePoll(delayMs: Long) {
         if (finished) return
         handler.postAtTime(
@@ -897,11 +901,11 @@ private fun extractBlobDownload(
         )
     }
 
-    fun poll() {
-        if (finished) return
+    poll = poll@{
+        if (finished) return@poll
         if (android.os.SystemClock.uptimeMillis() - lastProgressAt > 60_000) {
             finish(null, "timed out waiting for page (no data for 60s)")
-            return
+            return@poll
         }
         val quotedKey = org.json.JSONObject.quote(stateKey)
         val pollScript = """
