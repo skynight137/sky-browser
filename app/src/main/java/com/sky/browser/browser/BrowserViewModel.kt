@@ -2688,7 +2688,9 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             // original web URL. Blob/data downloads are MediaStore URIs
             // and must open directly — their ids are not DownloadManager
             // ids (querying them marked the record FAILED).
-            if (isDownloadManagerUri(item.fileUri) && downloadManager != null) {
+            if (storedUri != null && isDownloadManagerUri(item.fileUri) &&
+                downloadManager != null
+            ) {
                 val downloadId = runCatching { ContentUris.parseId(storedUri) }.getOrNull()
                 if (downloadId != null) {
                     downloadManager.query(DownloadManager.Query().setFilterById(downloadId))?.use { cursor ->
