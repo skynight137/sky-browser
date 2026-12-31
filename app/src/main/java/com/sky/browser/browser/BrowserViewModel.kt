@@ -2551,7 +2551,14 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    /** Synchronizes Sky's download history with Android DownloadManager. */
+    /**
+     * Synchronizes Sky's download history with Android DownloadManager.
+     * Only DownloadManager URIs are synced against DownloadManager:
+     * blob/data downloads live in MediaStore (`content://media/...`),
+     * whose row ids are meaningless to DownloadManager — querying it
+     * anyway found no row and flipped finished downloads to FAILED.
+     * MediaStore records are only checked for continued existence.
+     */
     fun refreshDownloadStates() {
         val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as? DownloadManager ?: return
         val items = downloads.value.filter { it.fileUri?.startsWith("content:") == true }
@@ -2560,6 +2567,38 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch(Dispatchers.IO) {
             val progress = HashMap<Long, DownloadProgressInfo>()
             items.forEach { item ->
+                if (!isDownloadManagerUri(item.fileUri)) {
+                    // MediaStore (blob/data) record: leave COMPLETED alone
+                    // while the row exists; only a definitively missing row
+                    // (file deleted outside Sky) marks it FAILED. Provider
+                    // errors never flip the status.
+                    if (item.status == "COMPLETED" || item.status == "FAILED") {
+                        val mediaUri = item.fileUri!!.toUri()
+                        val exists = runCatching {
+                            context.contentResolver.query(
+                                mediaUri,
+                                arrayOf(MediaStore.Downloads._ID),
+                                null, null, null
+                            )?.use { it.moveToFirst() }
+                        }.getOrNull()
+                        // exists==true also heals records the old
+                        // DownloadManager mix-up already flipped to FAILED.
+                        val healed = when {
+                            exists == true && item.status == "FAILED" -> "COMPLETED"
+                            exists == false && item.status == "COMPLETED" -> "FAILED"
+                            else -> null
+                        }
+                        if (healed != null) {
+                            repository.updateDownloadState(
+                                id = item.id,
+                                status = healed,
+                                fileUri = item.fileUri,
+                                fileSizeBytes = item.fileSizeBytes
+                            )
+                        }
+                    }
+                    return@forEach
+                }
                 val downloadId = runCatching {
                     ContentUris.parseId(item.fileUri!!.toUri())
                 }.getOrNull() ?: return@forEach
@@ -2643,10 +2682,15 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             val storedUri = item.fileUri?.let { runCatching { it.toUri() }.getOrNull() }
             val downloadManager = context.getSystemService(Context.DOWNLOAD_SERVICE) as? DownloadManager
 
-            // Built-in downloads are stored as a DownloadManager content URI.
-            // Resolve it before launching so tapping a download opens the local
-            // file instead of re-requesting the original web URL.
-            if (storedUri?.scheme == "content" && downloadManager != null) {
+            // Built-in http downloads are stored as a DownloadManager
+            // content URI. Resolve it before launching so tapping a
+            // download opens the local file instead of re-requesting the
+            // original web URL. Blob/data downloads are MediaStore URIs
+            // and must open directly — their ids are not DownloadManager
+            // ids (querying them marked the record FAILED).
+            if (storedUri != null && isDownloadManagerUri(item.fileUri) &&
+                downloadManager != null
+            ) {
                 val downloadId = runCatching { ContentUris.parseId(storedUri) }.getOrNull()
                 if (downloadId != null) {
                     downloadManager.query(DownloadManager.Query().setFilterById(downloadId))?.use { cursor ->
@@ -3236,7 +3280,10 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                     zipEntryNames = zipEntries
                 )
                 val saved = tempFile.inputStream().use { input ->
-                    writeToPublicDownloads(input, resolvedName, effectiveMime)
+                    writeToPublicDownloads(
+                        input, resolvedName, effectiveMime,
+                        expectedBytes = tempFile.length()
+                    )
                 } ?: throw IllegalStateException("Could not write to Downloads")
                 repository.recordDownload(
                     profileId = recordProfileId,
@@ -3286,7 +3333,8 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             head = bytes.copyOf(minOf(bytes.size, 16))
         )
         val saved = writeToPublicDownloads(
-            java.io.ByteArrayInputStream(bytes), resolvedName, mimeType
+            java.io.ByteArrayInputStream(bytes), resolvedName, mimeType,
+            expectedBytes = bytes.size.toLong()
         ) ?: throw IllegalStateException("Could not write to Downloads")
         repository.recordDownload(
             profileId = recordProfileId,
@@ -3319,7 +3367,8 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     private fun writeToPublicDownloads(
         input: java.io.InputStream,
         filename: String,
-        mimeType: String
+        mimeType: String,
+        expectedBytes: Long = -1L
     ): Pair<String, String>? {
         val safeName = DownloadFilenameResolver.sanitize(filename)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -3345,6 +3394,28 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 runCatching { context.contentResolver.delete(uri, null, null) }
                 throw e
             }
+            // Verify the provider stored exactly the bytes we streamed;
+            // a short write must fail loudly, not save a corrupt file
+            // under a COMPLETED record.
+            if (expectedBytes >= 0) {
+                val storedBytes = runCatching {
+                    context.contentResolver.query(
+                        uri, arrayOf(MediaStore.Downloads.SIZE), null, null, null
+                    )?.use { cursor ->
+                        if (cursor.moveToFirst() && !cursor.isNull(0)) {
+                            cursor.getLong(0)
+                        } else {
+                            null
+                        }
+                    }
+                }.getOrNull()
+                if (storedBytes != null && storedBytes != expectedBytes) {
+                    runCatching { context.contentResolver.delete(uri, null, null) }
+                    throw IllegalStateException(
+                        "Downloads stored $storedBytes of $expectedBytes bytes"
+                    )
+                }
+            }
             values.clear()
             values.put(MediaStore.Downloads.IS_PENDING, 0)
             context.contentResolver.update(uri, values, null, null)
@@ -3365,6 +3436,11 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         val file = java.io.File(dir, unique)
         try {
             file.outputStream().use { output -> input.copyTo(output) }
+            if (expectedBytes >= 0 && file.length() != expectedBytes) {
+                throw IllegalStateException(
+                    "Downloads stored ${file.length()} of $expectedBytes bytes"
+                )
+            }
         } catch (e: Exception) {
             try { file.delete() } catch (_: Throwable) { }
             throw e

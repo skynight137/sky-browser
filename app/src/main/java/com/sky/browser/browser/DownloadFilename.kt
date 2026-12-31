@@ -199,6 +199,44 @@ object DownloadFilenameResolver {
 }
 
 /**
+ * True only for Android DownloadManager record URIs
+ * (`content://downloads/my_downloads/<id>` while downloading,
+ * `content://downloads/all_downloads/<id>` once resolved).
+ *
+ * Blob/data downloads are written through MediaStore and recorded as
+ * `content://media/external/downloads/<id>` — a different provider whose
+ * row id means nothing to DownloadManager. Querying DownloadManager with
+ * a MediaStore id finds no row and flipped finished blob downloads to
+ * FAILED in the Downloads list (live dev-98), so every DownloadManager
+ * lookup must gate on this first.
+ */
+fun isDownloadManagerUri(uri: String?): Boolean {
+    if (uri.isNullOrBlank()) return false
+    val prefix = "content://downloads/"
+    if (!uri.startsWith(prefix)) return false
+    val rest = uri.removePrefix(prefix)
+    val collection = rest.substringBefore('/')
+    val id = rest.substringAfter('/', "")
+    return (collection == "my_downloads" || collection == "all_downloads") &&
+        id.isNotEmpty() && id.all { it.isDigit() }
+}
+
+/**
+ * FNV-1a 32-bit checksum of one blob chunk, computed identically by the
+ * page producer (JS) and verified natively before the chunk is written.
+ * Order/size checks alone cannot see same-size corruption in transport;
+ * a checksum mismatch fails the transfer instead of saving a corrupt file.
+ */
+fun blobChunkChecksum(bytes: ByteArray): Long {
+    var hash = 0x811c9dc5L
+    for (b in bytes) {
+        hash = hash xor (b.toLong() and 0xFF)
+        hash = (hash * 0x01000193L) and 0xFFFFFFFFL
+    }
+    return hash
+}
+
+/**
  * Sequential chunk reassembly for blob downloads: chunks must arrive in
  * order, exactly fill the declared size, and never exceed the cap. Pure
  * logic — the caller supplies the sink (temp file) and decoded bytes.

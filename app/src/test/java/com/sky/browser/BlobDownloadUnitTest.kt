@@ -2,6 +2,8 @@ package com.sky.browser
 
 import com.sky.browser.browser.BlobChunkAssembler
 import com.sky.browser.browser.DownloadFilenameResolver
+import com.sky.browser.browser.blobChunkChecksum
+import com.sky.browser.browser.isDownloadManagerUri
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
@@ -199,5 +201,37 @@ class BlobDownloadUnitTest {
         assertThrows(IllegalArgumentException::class.java) {
             BlobChunkAssembler(expectedSize = 600L * 1024 * 1024, maxBytes = 512L * 1024 * 1024) { }
         }
+    }
+
+    // ---- DownloadManager vs MediaStore URI gate (live dev-98 FAILED flip) ----
+
+    @Test
+    fun downloadManagerUrisRecognized() {
+        assertEquals(true, isDownloadManagerUri("content://downloads/my_downloads/42"))
+        assertEquals(true, isDownloadManagerUri("content://downloads/all_downloads/42"))
+    }
+
+    @Test
+    fun mediaStoreBlobUriIsNotDownloadManager() {
+        // Blob/data downloads are recorded with this URI; querying
+        // DownloadManager with its id flipped them to FAILED.
+        assertEquals(false, isDownloadManagerUri("content://media/external/downloads/568"))
+        assertEquals(false, isDownloadManagerUri("content://downloads/my_downloads/"))
+        assertEquals(false, isDownloadManagerUri("content://downloads/my_downloads/abc"))
+        assertEquals(false, isDownloadManagerUri("file:///storage/emulated/0/Download/a.apk"))
+        assertEquals(false, isDownloadManagerUri(null))
+        assertEquals(false, isDownloadManagerUri(""))
+    }
+
+    // ---- chunk checksum (must match the JS producer exactly) ----
+
+    @Test
+    fun chunkChecksumMatchesJsFnv1a() {
+        assertEquals(2166136261L, blobChunkChecksum(ByteArray(0)))
+        assertEquals(1335831723L, blobChunkChecksum("hello".toByteArray()))
+        assertEquals(
+            2426689733L,
+            blobChunkChecksum(ByteArray(256) { it.toByte() })
+        )
     }
 }
