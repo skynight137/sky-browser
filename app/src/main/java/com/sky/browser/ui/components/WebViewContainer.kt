@@ -919,11 +919,13 @@ private fun extractBlobDownload(
                 name: s.name || '',
                 error: s.error || '',
                 index: -1,
+                sum: -1,
                 data: null
               };
               if (s.queue.length > 0) {
                 var item = s.queue.shift();
                 out.index = item.index;
+                out.sum = item.sum;
                 out.data = item.data;
               }
               return JSON.stringify(out);
@@ -981,12 +983,18 @@ private fun extractBlobDownload(
                             if (data != null) {
                                 val current = assembler
                                     ?: throw IllegalStateException("chunk before start")
-                                current.accept(
-                                    obj.optInt("index", -1),
-                                    android.util.Base64.decode(
-                                        data, android.util.Base64.DEFAULT
-                                    )
+                                val decoded = android.util.Base64.decode(
+                                    data, android.util.Base64.DEFAULT
                                 )
+                                // Same-size corruption is invisible to the
+                                // assembler's order/size checks; the page
+                                // sends an FNV-1a checksum per chunk.
+                                val expectedSum = obj.optLong("sum", -1L)
+                                check(
+                                    expectedSum >= 0 &&
+                                        com.sky.browser.browser.blobChunkChecksum(decoded) == expectedSum
+                                ) { "chunk checksum mismatch (corrupt transfer)" }
+                                current.accept(obj.optInt("index", -1), decoded)
                                 lastProgressAt = android.os.SystemClock.uptimeMillis()
                                 schedulePoll(0)
                             } else if (status == "done") {
@@ -1039,6 +1047,14 @@ private fun extractBlobDownload(
             } catch (e) {}
             return '';
           }
+          function checksum(bytes) {
+            var hash = 0x811c9dc5;
+            for (var i = 0; i < bytes.length; i++) {
+              hash ^= bytes[i];
+              hash = Math.imul(hash, 0x01000193) >>> 0;
+            }
+            return hash;
+          }
           function toBase64(bytes) {
             var binary = '';
             var step = 0x8000;
@@ -1068,7 +1084,10 @@ private fun extractBlobDownload(
               }
               var buffer = await b.slice(offset, Math.min(offset + chunkSize, b.size))
                 .arrayBuffer();
-              state.queue.push({index: index, data: toBase64(new Uint8Array(buffer))});
+              var bytes = new Uint8Array(buffer);
+              state.queue.push({
+                index: index, sum: checksum(bytes), data: toBase64(bytes)
+              });
               index++;
             }
             state.status = 'done';
