@@ -31,6 +31,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - **Audible tab indicator**: the tab manager marks the tab that is currently playing media, so background audio can be traced at a glance.
 
 ### Fixed
+- **📥 Blob Downloads No Longer Time Out or Land as `.bin`**:
+  - Blob downloads now stream from the page in 256 KB chunks to a temp file instead of one giant base64 data URL through the JS bridge, with a per-chunk idle timeout instead of a fixed 30 s total budget and a 512 MB cap (was 32 MB) — APK-sized blobs complete instead of failing with "timed out waiting for page".
+  - Filenames resolve from Content-Disposition, the anchor `download` attribute, the blob's real MIME type, and magic bytes (ZIP containers with `AndroidManifest.xml` are `.apk`), so files no longer land as `<uuid>.bin` needing a manual rename. The same resolver covers data:/http/GM_download names, and download records now store the actual saved name when the system renames a duplicate.
 - **🔑 Release Signing Is Now Stable and Fail-Fast**:
   - Release builds now load their signing credentials from environment variables (CI) or a git-ignored `keystore.properties` file (local builds), and fail with a clear error instead of silently producing an unsigned or debug-signed APK.
   - The GitHub Actions workflow no longer generates a fresh keystore when the signing secrets are missing; it stops before building. It also verifies the published APK's certificate SHA-256 against the configured keystore.

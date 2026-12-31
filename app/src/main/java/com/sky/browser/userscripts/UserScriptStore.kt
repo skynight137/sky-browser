@@ -18,6 +18,7 @@ import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import android.widget.Toast
 import androidx.core.app.NotificationCompat
+import com.sky.browser.browser.DownloadFilenameResolver
 import com.sky.browser.data.AppDatabase
 import com.sky.browser.data.dao.UserScriptDao
 import com.sky.browser.data.model.UserScriptEntity
@@ -687,19 +688,34 @@ class SkyUserScriptBridge(
 
     private fun saveDownload(bytes: ByteArray, filename: String, mimeType: String) {
         val context = UserScriptManager.contextOrNull() ?: return
-        val safeName = filename.replace(Regex("""[\\/:*?"<>|]"""), "_")
-            .ifBlank { "download" }
+        // Same filename rules as page downloads: a script-supplied name
+        // without an extension (or ending .bin) gains the real one.
+        val safeName = DownloadFilenameResolver.resolve(
+            suggestedName = filename,
+            mimeType = mimeType,
+            head = bytes.copyOf(minOf(bytes.size, 16))
+        )
         var saved = false
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val values = ContentValues().apply {
                 put(MediaStore.Downloads.DISPLAY_NAME, safeName)
                 put(MediaStore.Downloads.MIME_TYPE, mimeType)
                 put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+                put(MediaStore.Downloads.IS_PENDING, 1)
             }
             val uri = context.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
             if (uri != null) {
-                context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
-                saved = true
+                try {
+                    context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
+                        ?: throw IllegalStateException("Could not write to Downloads")
+                    values.clear()
+                    values.put(MediaStore.Downloads.IS_PENDING, 0)
+                    context.contentResolver.update(uri, values, null, null)
+                    saved = true
+                } catch (e: Exception) {
+                    runCatching { context.contentResolver.delete(uri, null, null) }
+                    throw e
+                }
             }
         }
         if (!saved) {

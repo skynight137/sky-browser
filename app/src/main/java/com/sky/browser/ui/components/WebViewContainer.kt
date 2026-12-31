@@ -24,6 +24,7 @@ import androidx.webkit.ScriptHandler
 import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewFeature
 import com.sky.browser.R
+import com.sky.browser.browser.BlobChunkAssembler
 import com.sky.browser.browser.BrowserViewModel
 import com.sky.browser.browser.FingerprintPreset
 import com.sky.browser.browser.WebViewAction
@@ -813,11 +814,24 @@ class SkyMediaBridge(
 }
 
 /**
- * Extracts a blob: URL's bytes inside the originating page (the only place
- * the blob exists) and hands the resulting data: URL to the ViewModel.
- * The JS bridge is one-shot and token-guarded: page scripts cannot forge a
- * result without the token, which never enters the page DOM, and the
- * interface is removed after the first result or a 30s timeout.
+ * Streams a blob: URL's bytes out of the originating page (the only place
+ * the blob exists) into a temp file, in 256 KB chunks.
+ *
+ * The old single-shot path (fetch -> FileReader.readAsDataURL ->
+ * JSON.stringify of the whole data URL through the bridge, fixed 30 s total
+ * timeout, 32 MB cap) timed out on APK-sized blobs and held the entire file
+ * as base64 in memory twice. Now the page slices the blob, base64-encodes
+ * one chunk at a time, and each synchronous bridge call writes that chunk to
+ * the temp file before returning — the return value is the backpressure, so
+ * neither side ever holds the whole file. The timeout is an idle/heartbeat
+ * deadline (60 s without a chunk), not a total budget, so a large file that
+ * keeps making progress never times out. Cap is 512 MB, enforced on the
+ * declared size and again per chunk by [BlobChunkAssembler].
+ *
+ * The bridge is token-guarded: page scripts cannot forge chunks without the
+ * token, which never enters the page DOM, and the interface is removed when
+ * the transfer finishes, fails, or goes idle. The temp file is deleted on
+ * every failure path; on success ownership passes to the ViewModel.
  */
 private fun extractBlobDownload(
     webView: WebView,
@@ -825,19 +839,50 @@ private fun extractBlobDownload(
     viewModel: BrowserViewModel
 ) {
     val token = java.util.UUID.randomUUID().toString()
-    var finished = false
     val handler = Handler(Looper.getMainLooper())
+    val lock = Any()
+    var finished = false
+    var tempFile: java.io.File? = null
+    var output: java.io.FileOutputStream? = null
+    var assembler: BlobChunkAssembler? = null
+    var blobMimeType: String? = null
+    var suggestedName: String? = null
 
-    fun finish(dataUrl: String?, error: String?) {
-        if (finished) return
-        finished = true
+    fun cleanupTempLocked() {
+        try { output?.close() } catch (_: Throwable) { }
+        output = null
+        tempFile?.let { try { it.delete() } catch (_: Throwable) { } }
+        tempFile = null
+    }
+
+    // Runs on the main thread exactly once.
+    fun finish(file: java.io.File?, error: String?) {
+        val deliver: Triple<java.io.File?, String?, String?>?
+        synchronized(lock) {
+            if (finished) {
+                // Already settled (e.g. idle timeout won the race): a late
+                // success file was never handed off, so delete it here.
+                if (file != null) {
+                    try { file.delete() } catch (_: Throwable) { }
+                }
+                deliver = null
+            } else {
+                finished = true
+                if (file == null) cleanupTempLocked()
+                deliver = Triple(file, blobMimeType, suggestedName)
+            }
+        }
+        if (deliver == null) return
         handler.removeCallbacksAndMessages(token)
         try {
             webView.removeJavascriptInterface("SkyBlobBridge")
         } catch (_: Throwable) { }
-        viewModel.onBlobDownloadExtracted(
-            dataUrl = dataUrl,
+        viewModel.onBlobDownloadFile(
+            tempFile = deliver.first,
+            suggestedName = deliver.third,
+            blobMimeType = deliver.second,
             filename = action.filename,
+            contentDisposition = action.contentDisposition,
             mimeType = action.mimeType,
             recordProfileId = action.recordProfileId,
             isPrivate = action.isPrivate,
@@ -845,22 +890,111 @@ private fun extractBlobDownload(
         )
     }
 
+    fun fail(error: String?) {
+        webView.post { finish(null, error) }
+    }
+
+    // Idle/heartbeat deadline: re-armed on start and on every chunk.
+    fun armIdleTimeout() {
+        handler.removeCallbacksAndMessages(token)
+        handler.postAtTime(
+            { finish(null, "timed out waiting for page (no data for 60s)") },
+            token,
+            android.os.SystemClock.uptimeMillis() + 60_000
+        )
+    }
+
     val bridge = object {
         @JavascriptInterface
-        fun onResult(resultToken: String, json: String) {
-            if (resultToken != token) return
-            webView.post {
-                try {
-                    val parsed = org.json.JSONObject(json)
-                    if (parsed.optBoolean("ok")) {
-                        finish(parsed.optString("data").takeIf { it.isNotBlank() }, null)
-                    } else {
-                        finish(null, parsed.optString("error").ifBlank { "extraction failed" })
+        fun onStart(
+            resultToken: String,
+            sizeBytes: String,
+            mimeType: String,
+            name: String
+        ): Boolean {
+            if (resultToken != token) return false
+            return try {
+                val size = sizeBytes.toLong()
+                synchronized(lock) {
+                    if (finished || assembler != null) return false
+                    val dir = java.io.File(webView.context.cacheDir, "blob-downloads")
+                    dir.mkdirs()
+                    // Sweep stale partials from crashed transfers (>1 h).
+                    val cutoff = System.currentTimeMillis() - 3_600_000
+                    dir.listFiles()?.forEach {
+                        if (it.lastModified() < cutoff) {
+                            try { it.delete() } catch (_: Throwable) { }
+                        }
                     }
-                } catch (e: Throwable) {
-                    finish(null, e.message)
+                    val file = java.io.File(dir, "sky-blob-$token.part")
+                    val stream = java.io.FileOutputStream(file)
+                    tempFile = file
+                    output = stream
+                    assembler = BlobChunkAssembler(
+                        expectedSize = size,
+                        maxBytes = BrowserViewModel.MAX_BLOB_DOWNLOAD_BYTES
+                    ) { bytes -> stream.write(bytes) }
+                    blobMimeType = mimeType.ifBlank { null }
+                    suggestedName = name.ifBlank { null }
                 }
+                armIdleTimeout()
+                true
+            } catch (e: Throwable) {
+                fail(e.message ?: "could not start blob download")
+                false
             }
+        }
+
+        @JavascriptInterface
+        fun onChunk(resultToken: String, index: Int, base64: String): Boolean {
+            if (resultToken != token) return false
+            return try {
+                val bytes = android.util.Base64.decode(base64, android.util.Base64.DEFAULT)
+                synchronized(lock) {
+                    if (finished) return false
+                    val current = assembler
+                        ?: throw IllegalStateException("chunk before start")
+                    current.accept(index, bytes)
+                }
+                armIdleTimeout()
+                true
+            } catch (e: Throwable) {
+                fail(e.message ?: "blob chunk rejected")
+                false
+            }
+        }
+
+        @JavascriptInterface
+        fun onDone(resultToken: String): Boolean {
+            if (resultToken != token) return false
+            return try {
+                val file: java.io.File
+                synchronized(lock) {
+                    if (finished) return false
+                    val current = assembler
+                        ?: throw IllegalStateException("done before start")
+                    current.finish()
+                    try { output?.flush() } catch (_: Throwable) { }
+                    try { output?.close() } catch (_: Throwable) { }
+                    output = null
+                    file = tempFile
+                        ?: throw IllegalStateException("temp file missing")
+                    // Ownership passes to the ViewModel; failure cleanup in
+                    // finish() only runs when file == null.
+                    tempFile = null
+                }
+                webView.post { finish(file, null) }
+                true
+            } catch (e: Throwable) {
+                fail(e.message ?: "blob transfer incomplete")
+                false
+            }
+        }
+
+        @JavascriptInterface
+        fun onError(resultToken: String, error: String) {
+            if (resultToken != token) return
+            fail(error.ifBlank { "extraction failed" })
         }
     }
 
@@ -870,31 +1004,64 @@ private fun extractBlobDownload(
         finish(null, e.message)
         return
     }
-    handler.postAtTime(
-        { finish(null, "timed out waiting for page") },
-        token,
-        android.os.SystemClock.uptimeMillis() + 30_000
-    )
+    // First heartbeat: the page must at least start within 60 s.
+    armIdleTimeout()
 
     val quotedUrl = org.json.JSONObject.quote(action.blobUrl)
     val quotedToken = org.json.JSONObject.quote(token)
+    val maxBytes = BrowserViewModel.MAX_BLOB_DOWNLOAD_BYTES
     val script = """
         (function() {
           var token = $quotedToken;
-          function done(ok, data, error) {
-            try {
-              window.SkyBlobBridge.onResult(token, JSON.stringify(
-                {ok: ok, data: data || '', error: error || ''}));
-            } catch (e) {}
+          var url = $quotedUrl;
+          function fail(message) {
+            try { window.SkyBlobBridge.onError(token, String(message || 'extraction failed')); } catch (e) {}
           }
-          fetch($quotedUrl).then(function(r) { return r.blob(); }).then(function(b) {
-            if (b.size > 33554432) { done(false, '', 'file too large (over 32 MB)'); return; }
-            var reader = new FileReader();
-            reader.onload = function() { done(true, String(reader.result || ''), ''); };
-            reader.onerror = function() { done(false, '', 'could not read blob'); };
-            reader.readAsDataURL(b);
+          function suggestedName() {
+            try {
+              var anchors = document.querySelectorAll('a[download]');
+              for (var i = 0; i < anchors.length; i++) {
+                if (anchors[i].href === url && anchors[i].getAttribute('download')) {
+                  return anchors[i].getAttribute('download');
+                }
+              }
+            } catch (e) {}
+            return '';
+          }
+          function toBase64(bytes) {
+            var binary = '';
+            var step = 0x8000;
+            for (var i = 0; i < bytes.length; i += step) {
+              binary += String.fromCharCode.apply(
+                null, bytes.subarray(i, Math.min(i + step, bytes.length)));
+            }
+            return btoa(binary);
+          }
+          fetch(url).then(function(r) { return r.blob(); }).then(async function(b) {
+            if (b.size > $maxBytes) {
+              fail('file too large (' + Math.round(b.size / 1048576) + ' MB, over ' +
+                Math.round($maxBytes / 1048576) + ' MB)');
+              return;
+            }
+            if (!window.SkyBlobBridge.onStart(
+                  token, String(b.size), b.type || '', suggestedName())) {
+              return;
+            }
+            var chunkSize = 262144;
+            var index = 0;
+            for (var offset = 0; offset < b.size; offset += chunkSize) {
+              var buffer = await b.slice(offset, Math.min(offset + chunkSize, b.size))
+                .arrayBuffer();
+              var encoded = toBase64(new Uint8Array(buffer));
+              if (!window.SkyBlobBridge.onChunk(token, index, encoded)) return;
+              index++;
+              if (index % 16 === 0) {
+                await new Promise(function(resolve) { setTimeout(resolve, 0); });
+              }
+            }
+            window.SkyBlobBridge.onDone(token);
           }).catch(function(e) {
-            done(false, '', String((e && e.message) || e));
+            fail((e && e.message) || e);
           });
         })();
     """.trimIndent()
