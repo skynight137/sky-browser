@@ -2573,9 +2573,10 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                     // (file deleted outside Sky) marks it FAILED. Provider
                     // errors never flip the status.
                     if (item.status == "COMPLETED" || item.status == "FAILED") {
+                        val mediaUri = item.fileUri!!.toUri()
                         val exists = runCatching {
                             context.contentResolver.query(
-                                item.fileUri!!.toUri(),
+                                mediaUri,
                                 arrayOf(MediaStore.Downloads._ID),
                                 null, null, null
                             )?.use { it.moveToFirst() }
