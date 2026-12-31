@@ -3179,10 +3179,10 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     }
 
     /**
-     * Called by the WebView blob bridge once the chunked transfer settles.
-     * On success [tempFile] holds the complete blob (ownership passes here
-     * and the file is always deleted after saving); on failure it is null
-     * and the bridge already cleaned up its partial file.
+     * Called by the WebView blob extractor once the chunked transfer
+     * settles. On success [tempFile] holds the complete blob (ownership
+     * passes here and the file is always deleted after saving); on failure
+     * it is null and the extractor already cleaned up its partial file.
      */
     fun onBlobDownloadFile(
         tempFile: java.io.File?,

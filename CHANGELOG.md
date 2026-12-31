@@ -32,7 +32,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - **📥 Blob Downloads No Longer Time Out or Land as `.bin`**:
-  - Blob downloads now stream from the page in 256 KB chunks to a temp file instead of one giant base64 data URL through the JS bridge, with a per-chunk idle timeout instead of a fixed 30 s total budget and a 512 MB cap (was 32 MB) — APK-sized blobs complete instead of failing with "timed out waiting for page".
+  - Blob downloads now stream from the page in 256 KB chunks to a temp file instead of one giant base64 data URL, with a per-chunk idle timeout instead of a fixed 30 s total budget and a 512 MB cap (was 32 MB) — APK-sized blobs complete instead of failing with "timed out waiting for page". Transport is native polling over `evaluateJavascript`: a JS bridge added after page load is invisible to page JS until the next reload, which is why blob downloads always timed out before.
   - Filenames resolve from Content-Disposition, the anchor `download` attribute, the blob's real MIME type, and magic bytes (ZIP containers with `AndroidManifest.xml` are `.apk`), so files no longer land as `<uuid>.bin` needing a manual rename. The same resolver covers data:/http/GM_download names, and download records now store the actual saved name when the system renames a duplicate.
 - **🔑 Release Signing Is Now Stable and Fail-Fast**:
   - Release builds now load their signing credentials from environment variables (CI) or a git-ignored `keystore.properties` file (local builds), and fail with a clear error instead of silently producing an unsigned or debug-signed APK.
